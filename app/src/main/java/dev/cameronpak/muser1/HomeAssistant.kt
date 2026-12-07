@@ -10,12 +10,17 @@ import org.json.JSONObject
 import java.io.IOException
 
 /**
- * Home Assistant integration manager.
- * Handles authentication and control of Home Assistant entities/scenes.
+ * Home Assistant REST integration.
+ *
+ * The UI always renders confirmed state from /api/states. Commands use explicit
+ * turn_on/turn_off services (never toggle), then the screen refreshes the state.
  */
 class HomeAssistant(context: Context) {
-    private val preferences: SharedPreferences = context.getSharedPreferences("home_assistant", Context.MODE_PRIVATE)
-    private val client = OkHttpClient()
+    private val preferences: SharedPreferences =
+        context.getSharedPreferences("home_assistant", Context.MODE_PRIVATE)
+    private val client = OkHttpClient.Builder()
+        .callTimeout(java.time.Duration.ofSeconds(12))
+        .build()
 
     var url: String?
         get() = preferences.getString("ha_url", null)
@@ -28,121 +33,123 @@ class HomeAssistant(context: Context) {
     val isSignedIn: Boolean
         get() = !url.isNullOrBlank() && !token.isNullOrBlank()
 
+    val selectedEntityIds: Set<String>
+        get() = preferences.getStringSet("selected_entity_ids", emptySet())?.toSet() ?: emptySet()
+
+    fun saveSelectedEntities(ids: Set<String>) {
+        preferences.edit().putStringSet("selected_entity_ids", ids.toSet()).apply()
+    }
+
     fun signIn(url: String, token: String) {
-        this.url = url.trimEnd('/')
-        this.token = token
+        this.url = url.trim().trimEnd('/')
+        this.token = token.trim()
     }
 
     fun signOut() {
         url = null
         token = null
+        saveSelectedEntities(emptySet())
     }
 
     private fun request(path: String, method: String = "GET", body: String? = null): Request {
-        val requestBuilder = Request.Builder()
-            .url("${url}$path")
-            .header("Authorization", "Bearer $token")
-            .header("Content-Type", "application/json")
-
+        val base = url?.trimEnd('/') ?: throw IllegalStateException("Home Assistant URL is missing")
+        val accessToken = token?.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("Home Assistant token is missing")
+        val builder = Request.Builder()
+            .url("$base$path")
+            .header("Authorization", "Bearer $accessToken")
+            .header("Accept", "application/json")
         when (method) {
-            "POST" -> requestBuilder.post((body ?: "{}").toRequestBody("application/json".toMediaType()))
-            "PUT" -> requestBuilder.put((body ?: "{}").toRequestBody("application/json".toMediaType()))
+            "POST" -> builder.post((body ?: "{}").toRequestBody("application/json".toMediaType()))
+            "PUT" -> builder.put((body ?: "{}").toRequestBody("application/json".toMediaType()))
         }
-        return requestBuilder.build()
+        return builder.build()
     }
 
-    fun getStates(callback: (List<HomeAssistantEntity>) -> Unit) {
-        if (!isSignedIn) { callback(emptyList()); return }
-        client.newCall(request("/api/states")).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) { callback(emptyList()) }
+    fun testConnection(callback: (Result<Unit>) -> Unit) {
+        if (!isSignedIn) {
+            callback(Result.failure(IllegalStateException("Sign in to Home Assistant first")))
+            return
+        }
+        client.newCall(request("/api/")).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) = callback(Result.failure(e))
             override fun onResponse(call: Call, response: Response) {
-                val body = response.body?.string() ?: ""
-                if (response.isSuccessful) {
-                    val entities = mutableListOf<HomeAssistantEntity>()
-                    val array = JSONArray(body)
-                    for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
-                        entities.add(HomeAssistantEntity(
-                            id = obj.getString("entity_id"),
-                            state = obj.getString("state"),
-                            name = obj.optJSONObject("attributes")?.optString("friendly_name") ?: obj.getString("entity_id"),
-                            attributes = obj.optJSONObject("attributes")
-                        ))
-                    }
-                    callback(entities.filter { it.isControllable })
-                } else {
-                    callback(emptyList())
+                response.use {
+                    if (it.isSuccessful) callback(Result.success(Unit))
+                    else callback(Result.failure(IOException("Home Assistant returned HTTP ${it.code}")))
                 }
             }
         })
     }
 
-    fun getScenes(callback: (List<HomeAssistantEntity>) -> Unit) {
-        if (!isSignedIn) { callback(emptyList()); return }
+    /** Fetches the authoritative current state of every entity supported by the phone UI. */
+    fun getStates(callback: (Result<List<HomeAssistantEntity>>) -> Unit) {
+        if (!isSignedIn) {
+            callback(Result.failure(IllegalStateException("Not signed in to Home Assistant")))
+            return
+        }
         client.newCall(request("/api/states")).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) { callback(emptyList()) }
+            override fun onFailure(call: Call, e: IOException) = callback(Result.failure(e))
             override fun onResponse(call: Call, response: Response) {
-                val body = response.body?.string() ?: ""
-                if (response.isSuccessful) {
-                    val entities = mutableListOf<HomeAssistantEntity>()
-                    val array = JSONArray(body)
-                    for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
-                        val entityId = obj.getString("entity_id")
-                        if (entityId.startsWith("scene.")) {
-                            entities.add(HomeAssistantEntity(
-                                id = entityId,
-                                state = obj.getString("state"),
-                                name = obj.optJSONObject("attributes")?.optString("friendly_name") ?: entityId,
-                                attributes = obj.optJSONObject("attributes")
-                            ))
-                        }
+                response.use {
+                    if (!it.isSuccessful) {
+                        callback(Result.failure(IOException("Home Assistant returned HTTP ${it.code}")))
+                        return
                     }
-                    callback(entities)
-                } else {
-                    callback(emptyList())
+                    try {
+                        val array = JSONArray(it.body?.string().orEmpty())
+                        val entities = buildList {
+                            for (i in 0 until array.length()) {
+                                val obj = array.getJSONObject(i)
+                                val entity = HomeAssistantEntity.fromJson(obj)
+                                if (entity.isSelectable) add(entity)
+                            }
+                        }.sortedWith(compareBy<HomeAssistantEntity>({ it.name.lowercase() }, { it.id }))
+                        callback(Result.success(entities))
+                    } catch (error: Exception) {
+                        callback(Result.failure(error))
+                    }
                 }
             }
         })
     }
 
-    fun toggleEntity(entityId: String, callback: (Boolean) -> Unit = {}) {
-        if (!isSignedIn) { callback(false); return }
-        val domain = entityId.substringBefore(".")
-        val service = "toggle"
+    /**
+     * Execute an explicit state command. desiredOn is null for one-shot actions
+     * such as automations, scenes, scripts and button entities.
+     */
+    fun controlEntity(entityId: String, desiredOn: Boolean?, callback: (Result<Unit>) -> Unit) {
+        if (!isSignedIn) {
+            callback(Result.failure(IllegalStateException("Not signed in to Home Assistant")))
+            return
+        }
+        val domain = entityId.substringBefore('.')
+        val service = when (domain) {
+            "scene" -> "scene/turn_on"
+            "automation" -> "automation/trigger"
+            "script" -> "script/turn_on"
+            "button" -> "button/press"
+            "cover" -> if (desiredOn == true) "cover/open_cover" else "cover/close_cover"
+            "lock" -> if (desiredOn == true) "lock/unlock" else "lock/lock"
+            "media_player" -> if (desiredOn == true) "media_player/media_play" else "media_player/media_pause"
+            "climate" -> if (desiredOn == true) "climate/turn_on" else "climate/turn_off"
+            "vacuum" -> if (desiredOn == true) "vacuum/start" else "vacuum/return_to_base"
+            "fan", "humidifier", "light", "switch", "input_boolean", "siren", "water_heater", "remote" ->
+                if (desiredOn == true) "$domain/turn_on" else "$domain/turn_off"
+            else -> {
+                callback(Result.failure(IllegalArgumentException("Unsupported Home Assistant entity: $entityId")))
+                return
+            }
+        }
         val body = JSONObject().put("entity_id", entityId).toString()
-        client.newCall(request("/api/services/$domain/$service", "POST", body)).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) { callback(false) }
-            override fun onResponse(call: Call, response: Response) { callback(response.isSuccessful) }
-        })
-    }
-
-    fun turnOn(entityId: String, callback: (Boolean) -> Unit = {}) {
-        if (!isSignedIn) { callback(false); return }
-        val domain = entityId.substringBefore(".")
-        val body = JSONObject().put("entity_id", entityId).toString()
-        client.newCall(request("/api/services/$domain/turn_on", "POST", body)).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) { callback(false) }
-            override fun onResponse(call: Call, response: Response) { callback(response.isSuccessful) }
-        })
-    }
-
-    fun turnOff(entityId: String, callback: (Boolean) -> Unit = {}) {
-        if (!isSignedIn) { callback(false); return }
-        val domain = entityId.substringBefore(".")
-        val body = JSONObject().put("entity_id", entityId).toString()
-        client.newCall(request("/api/services/$domain/turn_off", "POST", body)).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) { callback(false) }
-            override fun onResponse(call: Call, response: Response) { callback(response.isSuccessful) }
-        })
-    }
-
-    fun triggerScene(sceneId: String, callback: (Boolean) -> Unit = {}) {
-        if (!isSignedIn) { callback(false); return }
-        val body = JSONObject().put("entity_id", sceneId).toString()
-        client.newCall(request("/api/services/scene/turn_on", "POST", body)).enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) { callback(false) }
-            override fun onResponse(call: Call, response: Response) { callback(response.isSuccessful) }
+        client.newCall(request("/api/services/$service", "POST", body)).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) = callback(Result.failure(e))
+            override fun onResponse(call: Call, response: Response) {
+                response.use {
+                    if (it.isSuccessful) callback(Result.success(Unit))
+                    else callback(Result.failure(IOException("Home Assistant returned HTTP ${it.code}")))
+                }
+            }
         })
     }
 }
@@ -153,31 +160,74 @@ data class HomeAssistantEntity(
     val name: String,
     val attributes: JSONObject?
 ) {
-    val isControllable: Boolean
-        get() {
-            val domain = id.substringBefore(".")
-            return domain in setOf("light", "switch", "fan", "cover", "climate", "media_player", "lock", "input_boolean", "script", "automation")
+    val domain: String get() = id.substringBefore('.')
+
+    val isSelectable: Boolean
+        get() = domain in setOf(
+            "light", "switch", "fan", "cover", "climate", "media_player", "lock",
+            "input_boolean", "script", "automation", "scene", "button", "vacuum",
+            "humidifier", "siren", "water_heater", "remote"
+        )
+
+    /** Entities with a two-state control get a switch; automations/scenes are Run actions. */
+    val hasSwitch: Boolean
+        get() = domain in setOf(
+            "light", "switch", "fan", "cover", "climate", "media_player", "lock",
+            "input_boolean", "humidifier", "siren", "water_heater", "remote", "vacuum"
+        )
+
+    val desiredOn: Boolean
+        get() = when (domain) {
+            "lock" -> state == "unlocked"
+            "cover" -> state in setOf("open", "opening")
+            "media_player" -> state in setOf("on", "playing", "paused", "buffering")
+            "climate" -> state !in setOf("off", "unknown", "unavailable")
+            "vacuum" -> state in setOf("cleaning", "returning", "paused")
+            else -> state in setOf("on", "open", "opening", "playing", "unlocked")
         }
 
-    val isOn: Boolean
-        get() = state in setOf("on", "open", "playing", "unlocked")
+    val displayState: String
+        get() = when (state) {
+            "on" -> "On"
+            "off" -> "Off"
+            "unknown" -> "Unknown"
+            "unavailable" -> "Unavailable"
+            else -> state.replace('_', ' ').replaceFirstChar { it.uppercase() }
+        }
 
     val icon: String
-        get() {
-            val domain = id.substringBefore(".")
-            return when (domain) {
-                "light" -> "💡"
-                "switch" -> "🔌"
-                "fan" -> "🌀"
-                "cover" -> "🪟"
-                "climate" -> "🌡️"
-                "media_player" -> "🔊"
-                "lock" -> "🔒"
-                "input_boolean" -> "⬜"
-                "script" -> "📜"
-                "automation" -> "⚙️"
-                "scene" -> "🎬"
-                else -> "📱"
-            }
+        get() = when (domain) {
+            "light" -> "☼"
+            "switch" -> "⏻"
+            "fan" -> "✣"
+            "cover" -> "▤"
+            "climate" -> "♨"
+            "media_player" -> "♫"
+            "lock" -> "⌑"
+            "input_boolean" -> "◉"
+            "script" -> "⌘"
+            "automation" -> "↗"
+            "scene" -> "◈"
+            "button" -> "●"
+            "vacuum" -> "⌁"
+            "humidifier" -> "≋"
+            "siren" -> "♢"
+            "water_heater" -> "♨"
+            "remote" -> "⌁"
+            else -> "•"
         }
+
+    companion object {
+        fun fromJson(obj: JSONObject): HomeAssistantEntity {
+            val id = obj.getString("entity_id")
+            val attributes = obj.optJSONObject("attributes")
+            val friendlyName = attributes?.optString("friendly_name")?.takeIf { it.isNotBlank() && it != "null" }
+            return HomeAssistantEntity(
+                id = id,
+                state = obj.optString("state", "unknown"),
+                name = friendlyName ?: id,
+                attributes = attributes
+            )
+        }
+    }
 }
