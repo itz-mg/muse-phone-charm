@@ -27,9 +27,7 @@ optionally set Muse Phone as the Home app (reversible).
   `app/src/main/res/drawable-nodpi/muse_character.png`). The upstream
   character's redistribution rights were never established, so it is not
   reused.
-- **Talk controls:** hold the character or the orange **HOLD TO TALK** button to record; release to send. The button also supports TalkBack: double-tap to start recording, then double-tap again to send. It shows LISTENING / THINKING / SPEAKING states. Layout is portrait
-  1080×2400; the hint moved above the button and the conversation scroll
-  clears it.
+- **Talk controls:** hold the character or the orange **HOLD TO TALK** button to record; release to send. The button also supports TalkBack: double-tap to start recording, then double-tap again to send. It shows LISTENING / THINKING / SPEAKING states. The layout adapts to the phone's landscape display; the hint sits above the button and the conversation scroll clears it.
 - **Rabbit r1 hardware removed:** `SideButtonService` + `SideButtonGesture`
   (accessibility service, tap-to-lock, wheel volume), the `mtk-kpd.kl`
   keylayout, and `SideButtonGestureTest` are deleted. No LineageOS install,
@@ -56,8 +54,7 @@ This project currently uses source-built debug APKs (see `../build.sh`;
 Gradle is not used — its daemon IPC is blocked in this VM).
 See [verification status and limitations](docs/development.md#verification-status) before relying on a feature or firmware configuration.
 **Not yet verified on real hardware:** BLE pairing on the Redmi Note 11,
-first launch / TTS on HyperOS, and the 1080×2400 layout have not been
-exercised on a physical phone. Clean build + APK signature + 29/29 JVM
+first launch / TTS on HyperOS, and touchscreen recording on the Redmi Note 11 have not been exercised on a physical phone. Clean build + APK signature + 29/29 JVM
 unit tests pass (see `../SETUP.md`).
 The obsolete Rabbit side-button instrumentation suite has been removed. The current build runs the JVM unit tests; physical-device touch, microphone, BLE pairing, and HyperOS behavior still require verification on the Redmi Note 11.
 
