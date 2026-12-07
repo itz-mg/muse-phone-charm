@@ -12,6 +12,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.animation.AnimationUtils
 import android.widget.*
+import java.util.Calendar
 
 /**
  * StandBy mode screen - Apple iPhone StandBy style.
