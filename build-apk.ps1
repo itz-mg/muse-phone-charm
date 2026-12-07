@@ -179,9 +179,6 @@ if (-not (Test-Path $wrapperJar)) {
 }
 
 # --- Build tasks ---
-# DeviceChecks.kt still targets the removed Rabbit SideButtonService. Do not
-# include :app:assembleDebugAndroidTest here: it fails before producing the
-# app APK and is not required to install or run Muse Phone.
 $tasks = @(":app:assembleDebug")
 if (-not $SkipTests) {
     $tasks += ":app:testDebugUnitTest"
