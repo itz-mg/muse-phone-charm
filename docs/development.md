@@ -78,6 +78,19 @@ The app requires an active Muse pairing and network connectivity before voice no
 
 If pairing or connection fails, use the device controls to reconnect and verify Bluetooth, Wi-Fi, and Android app permissions. HyperOS battery restrictions may also affect background activity; keep the app unrestricted while testing.
 
+
+## Home Assistant dashboard
+
+Open **Device controls → Connect Home Assistant** and enter the base URL and a Home Assistant long-lived access token. HTTPS is recommended. Plain HTTP is accepted only for local/private addresses such as `192.168.x.x`, `10.x.x.x`, `172.16–31.x.x`, `localhost`, or a `.local` hostname; do not send a bearer token over public, untrusted HTTP.
+
+After connecting, enter StandBy mode and tap **Edit** beside Home. Search for and select the lights, switches, fans, covers, climate devices, media players, locks, scripts, scenes, buttons, vacuums, and automations you want displayed. The selection is saved on the phone and survives restarts. You can reopen **Edit** at any time to change it.
+
+The dashboard reads current entity states from Home Assistant every 2.5 seconds. A switch is rendered from the server's confirmed state, not from the last local tap. Commands use explicit on/off services rather than Home Assistant's `toggle` service, then the app immediately fetches state again. This avoids stale local assumptions and race conditions when another Home Assistant client changes the same device. A failed request leaves the last confirmed state visible and reports the connection problem.
+
+Automations have an enable/disable switch and a separate **RUN** action. Scenes, scripts, and button entities are one-shot **RUN** actions. Locks, covers, media players, climate devices, and vacuums use domain-specific Home Assistant services.
+
+The StandBy dashboard is a glass-style native Android interface with translucent cards, subtle borders, rounded controls, and a compact clock. It does not require a separate Home Assistant app or cloud service; the phone connects directly to the configured Home Assistant URL.
+
 ## Verification status and limitations
 
 - The Gradle build and JVM unit tests can be run with the commands above.
