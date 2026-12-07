@@ -39,6 +39,7 @@ class StandByScreen(
     private var refreshAgain = false
     private var knownEntities: List<HomeAssistantEntity> = emptyList()
     private val pendingEntities = mutableSetOf<String>()
+    private val lastDisplayedStates = mutableMapOf<String, Boolean>()
 
     private val clockText = TextView(context).apply {
         textSize = 76f
@@ -334,9 +335,12 @@ class StandByScreen(
         card.addView(labels)
 
         if (entity.hasSwitch) {
+            val previousState = lastDisplayedStates.put(entity.id, entity.desiredOn)
+            val animateConfirmedChange = previousState != null && previousState != entity.desiredOn
             val control = GlassToggle(
                 context,
                 entity.desiredOn,
+                animateConfirmedChange,
                 !pendingEntities.contains(entity.id) && entity.state !in setOf("unavailable", "unknown"),
                 entity.name
             ) { checked ->
@@ -395,13 +399,16 @@ class StandByScreen(
     private inner class GlassToggle(
         context: Context,
         initialState: Boolean,
+        animateConfirmedChange: Boolean,
         enabled: Boolean,
         entityName: String,
         private val onChanged: (Boolean) -> Unit
     ) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private var checked = initialState
-        private var progress = if (initialState) 1f else 0f
+        private var progress = if (animateConfirmedChange) {
+            if (initialState) 0f else 1f
+        } else if (initialState) 1f else 0f
         private val track = RectF()
 
         init {
@@ -412,12 +419,22 @@ class StandByScreen(
             contentDescription = "$entityName, ${if (initialState) "on" else "off"}. Double-tap to change."
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
             layoutParams = LinearLayout.LayoutParams(dp(54), dp(32))
+            if (animateConfirmedChange) animateToConfirmedState()
             setOnClickListener {
                 if (!isEnabled) return@setOnClickListener
-                checked = !checked
-                contentDescription = "$entityName, ${if (checked) "on" else "off"}"
+                isEnabled = false
+                alpha = .5f
+                contentDescription = "$entityName, updating"
+                // Keep the thumb on the last server-confirmed value until HA
+                // reports the new state. This deliberately avoids optimistic UI.
+                onChanged(!checked)
+            }
+        }
+
+        private fun animateToConfirmedState() {
+            post {
                 ValueAnimator.ofFloat(progress, if (checked) 1f else 0f).apply {
-                    duration = 190
+                    duration = 220
                     interpolator = DecelerateInterpolator()
                     addUpdateListener {
                         progress = it.animatedValue as Float
@@ -425,7 +442,6 @@ class StandByScreen(
                     }
                     start()
                 }
-                onChanged(checked)
             }
         }
 
