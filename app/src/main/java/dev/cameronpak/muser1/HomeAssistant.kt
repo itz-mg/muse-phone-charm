@@ -53,6 +53,16 @@ class HomeAssistant(context: Context) {
 
     private fun request(path: String, method: String = "GET", body: String? = null): Request {
         val base = url?.trimEnd('/') ?: throw IllegalStateException("Home Assistant URL is missing")
+        val parsed = android.net.Uri.parse(base)
+        val scheme = parsed.scheme?.lowercase()
+        val host = parsed.host?.lowercase().orEmpty()
+        val secondOctet = host.split(".").getOrNull(1)?.toIntOrNull()
+        val privateHost = host == "localhost" || host == "127.0.0.1" || host.startsWith("127.") ||
+            host.endsWith(".local") || host.startsWith("10.") || host.startsWith("192.168.") ||
+            (host.startsWith("172.") && secondOctet in 16..31)
+        require(scheme == "https" || (scheme == "http" && privateHost)) {
+            "Use HTTPS, or HTTP only for a trusted local Home Assistant address."
+        }
         val accessToken = token?.takeIf { it.isNotBlank() }
             ?: throw IllegalStateException("Home Assistant token is missing")
         val builder = Request.Builder()
