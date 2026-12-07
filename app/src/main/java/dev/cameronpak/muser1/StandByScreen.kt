@@ -1,22 +1,21 @@
 package dev.cameronpak.muser1
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.text.format.DateFormat
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
-import android.view.animation.AnimationUtils
 import android.widget.*
 import java.util.Calendar
 
 /**
- * StandBy mode screen - Apple iPhone StandBy style.
- * Modern clock + interactive Home Assistant control cards.
+ * StandBy mode: a quiet clock beside a configurable, state-synchronised
+ * Home Assistant dashboard.
  */
 class StandByScreen(
     context: Context,
@@ -24,304 +23,377 @@ class StandByScreen(
     private val onExitStandby: () -> Unit,
     private val onHaSignIn: () -> Unit,
     private val onHaSignOut: () -> Unit,
-    private val onToggleEntity: (String) -> Unit,
-    private val onTriggerScene: (String) -> Unit
+    private val onControlEntity: (String, Boolean?) -> Unit,
+    private val onManageEntities: () -> Unit
 ) : FrameLayout(context) {
 
-    private val background = Color.rgb(5, 5, 5)
-    private val cream = Color.rgb(242, 233, 221)
-    private val muted = Color.rgb(120, 115, 105)
-    private val orange = Color.rgb(255, 139, 66)
-    private val cardBg = Color.rgb(18, 18, 18)
-    private val cardHover = Color.rgb(28, 28, 28)
+    private val cream = Color.rgb(244, 242, 238)
+    private val muted = Color.rgb(151, 154, 160)
+    private val orange = Color.rgb(255, 159, 67)
+    private val handler = Handler(Looper.getMainLooper())
+    private var requestGeneration = 0
+    private var knownEntities: List<HomeAssistantEntity> = emptyList()
+    private val pendingEntities = mutableSetOf<String>()
 
     private val clockText = TextView(context).apply {
-        textSize = 72f
+        textSize = 76f
         setTextColor(cream)
         typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
         gravity = Gravity.CENTER
+        includeFontPadding = false
+        letterSpacing = -.035f
     }
 
     private val dateText = TextView(context).apply {
-        textSize = 18f
+        textSize = 17f
         setTextColor(muted)
         typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
         gravity = Gravity.CENTER
     }
 
-    private val haTitle = TextView(context).apply {
-        text = "Home Assistant"
-        textSize = 16f
-        setTextColor(muted)
+    private val clockCaption = TextView(context).apply {
+        text = "MUSE PHONE"
+        textSize = 10f
+        letterSpacing = .24f
+        setTextColor(Color.rgb(112, 115, 121))
+        gravity = Gravity.CENTER
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        gravity = Gravity.START
+    }
+
+    private val haTitle = TextView(context).apply {
+        text = "Home"
+        textSize = 25f
+        setTextColor(cream)
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        gravity = Gravity.CENTER_VERTICAL
+    }
+
+    private val manageButton = TextView(context).apply {
+        text = "Edit"
+        textSize = 13f
+        setTextColor(Color.rgb(224, 229, 236))
+        gravity = Gravity.CENTER
+        setPadding(dp(16), dp(8), dp(16), dp(8))
+        background = glassBackground(0.18f, 18f)
+        isClickable = true
+        isFocusable = true
+        setOnClickListener { onManageEntities() }
+    }
+
+    private val haHeader = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(haTitle, LinearLayout.LayoutParams(0, dp(48), 1f))
+        addView(manageButton, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, dp(38)
+        ))
     }
 
     private val haContainer = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        gravity = Gravity.START
+        gravity = Gravity.TOP
+        setPadding(0, dp(8), 0, dp(12))
     }
 
     private val haScrollView = ScrollView(context).apply {
         isVerticalScrollBarEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
+        clipToPadding = false
         addView(haContainer)
     }
 
+    private val infoText = TextView(context).apply {
+        textSize = 14f
+        setTextColor(muted)
+        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+        gravity = Gravity.CENTER
+        setPadding(dp(20), dp(20), dp(20), dp(20))
+        visibility = View.GONE
+    }
+
     private val signInPrompt = TextView(context).apply {
-        text = "Tap to sign in to Home Assistant"
+        text = "Connect Home Assistant"
         textSize = 14f
         setTextColor(orange)
-        typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         gravity = Gravity.CENTER
+        setPadding(dp(18), dp(14), dp(18), dp(14))
+        background = glassBackground(0.16f, 18f)
+        isClickable = true
+        isFocusable = true
         setOnClickListener { onHaSignIn() }
     }
 
     private val clockWrapper = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
-        addView(clockText)
-        addView(dateText)
+        addView(clockCaption)
+        addView(clockText, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8) })
+        addView(dateText, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8) })
     }
 
     private val haWrapper = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_VERTICAL
-        addView(haTitle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        addView(haScrollView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        addView(signInPrompt, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        setPadding(dp(18), dp(16), dp(18), dp(16))
+        background = glassBackground(0.12f, 28f)
+        addView(haHeader)
+        addView(haScrollView, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        addView(infoText)
+        addView(signInPrompt, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(8) })
     }
 
     private val mainLayout = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER
+        setPadding(dp(24), dp(20), dp(24), dp(20))
+        addView(clockWrapper, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+        addView(haWrapper, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1.05f).apply {
+            setMargins(dp(18), dp(4), dp(4), dp(4))
+        })
     }
 
-    private var clockHandler: Handler? = null
-    private var clockRunnable: Runnable? = null
+    private val clockRunnable = object : Runnable {
+        override fun run() {
+            updateClock()
+            handler.postDelayed(this, 30_000L)
+        }
+    }
+
+    private val refreshRunnable = object : Runnable {
+        override fun run() {
+            if (isAttachedToWindow && homeAssistant.isSignedIn) updateHaUI()
+            handler.postDelayed(this, 2_500L)
+        }
+    }
 
     init {
-        setBackgroundColor(background)
-        contentDescription = "StandBy mode. Tap anywhere to return to Muse."
-
-        setOnClickListener { onExitStandby() }
-
-        mainLayout.addView(clockWrapper, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
-        mainLayout.addView(haWrapper, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
-        addView(mainLayout, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-
+        setBackgroundColor(Color.rgb(7, 9, 12))
+        contentDescription = "StandBy mode. Tap the clock area to return to Muse."
+        clockWrapper.setOnClickListener { onExitStandby() }
+        addView(mainLayout, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         updateClock()
-        startClock()
+        handler.postDelayed(clockRunnable, 30_000L)
         updateHaUI()
+        handler.postDelayed(refreshRunnable, 2_500L)
     }
 
     private fun updateClock() {
-        val cal = Calendar.getInstance()
-        val hour = cal.get(Calendar.HOUR)
-        val minute = cal.get(Calendar.MINUTE)
-        val amPm = if (cal.get(Calendar.AM_PM) == Calendar.AM) "AM" else "PM"
-        val displayHour = if (hour == 0) 12 else hour
-        clockText.text = String.format("%d:%02d %s", displayHour, minute, amPm)
-
-        val dayOfWeek = DateFormat.format("EEEE", cal).toString()
-        val month = DateFormat.format("MMMM", cal).toString()
-        val day = cal.get(Calendar.DAY_OF_MONTH)
-        dateText.text = "$dayOfWeek, $month $day"
-    }
-
-    private fun startClock() {
-        clockHandler = Handler(Looper.getMainLooper())
-        clockRunnable = object : Runnable {
-            override fun run() {
-                updateClock()
-                postDelayed(this, 1000)
-            }
-        }
-        post(clockRunnable)
-    }
-
-    fun stopClock() {
-        clockRunnable?.let { removeCallbacks(it) }
+        val now = Calendar.getInstance()
+        clockText.text = DateFormat.getTimeFormat(context).format(now.time)
+        dateText.text = DateFormat.format("EEEE, MMMM d", now).toString()
     }
 
     fun updateHaUI() {
-        post {
-        haContainer.removeAllViews()
-        if (homeAssistant.isSignedIn) {
-            signInPrompt.visibility = View.GONE
-            haTitle.visibility = View.VISIBLE
-            haScrollView.visibility = View.VISIBLE
-
-            homeAssistant.getStates { entities ->
-                post {
-                    haContainer.removeAllViews()
-                    entities.take(8).forEach { entity ->
-                        val card = createEntityCard(entity)
-                        haContainer.addView(card)
-                    }
-                }
-            }
-
-            homeAssistant.getScenes { scenes ->
-                post {
-                    if (scenes.isNotEmpty()) {
-                        val sceneTitle = TextView(context).apply {
-                            text = "Scenes"
-                            textSize = 14f
-                            setTextColor(muted)
-                            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                            setPadding(dp(16), dp(16), dp(16), dp(8))
-                        }
-                        haContainer.addView(sceneTitle)
-                        scenes.take(4).forEach { scene ->
-                            val card = createSceneCard(scene)
-                            haContainer.addView(card)
-                        }
-                    }
-                }
-            }
-        } else {
-            haTitle.visibility = View.GONE
+        if (!homeAssistant.isSignedIn) {
+            requestGeneration++
+            haHeader.visibility = View.GONE
             haScrollView.visibility = View.GONE
+            infoText.visibility = View.GONE
             signInPrompt.visibility = View.VISIBLE
+            return
         }
+
+        haHeader.visibility = View.VISIBLE
+        haScrollView.visibility = View.VISIBLE
+        signInPrompt.visibility = View.GONE
+        val generation = ++requestGeneration
+        homeAssistant.getStates { result ->
+            post {
+                if (generation != requestGeneration || !isAttachedToWindow) return@post
+                result.fold(
+                    onSuccess = { entities ->
+                        knownEntities = entities
+                        val selected = homeAssistant.selectedEntityIds
+                        val visible = entities.filter { it.id in selected }
+                        renderEntities(visible)
+                        if (selected.isEmpty()) {
+                            showInfo("Choose the Home Assistant devices and automations you want here.")
+                        } else if (visible.isEmpty()) {
+                            showInfo("Your selected entities are not currently available.")
+                        } else {
+                            infoText.visibility = View.GONE
+                        }
+                    },
+                    onFailure = { error ->
+                        if (knownEntities.isEmpty()) {
+                            showInfo("Can't reach Home Assistant. Check the connection and token, then tap Edit to retry.")
+                        } else {
+                            showInfo("Connection interrupted · showing the last confirmed states")
+                        }
+                    }
+                )
+            }
         }
+    }
+
+    private fun renderEntities(entities: List<HomeAssistantEntity>) {
+        haContainer.removeAllViews()
+        entities.forEach { entity ->
+            haContainer.addView(createEntityCard(entity))
+        }
+    }
+
+    private fun showInfo(value: String) {
+        infoText.text = value
+        infoText.visibility = View.VISIBLE
+    }
+
+    fun commandFinished(entityId: String, succeeded: Boolean) {
+        pendingEntities.remove(entityId)
+        if (!succeeded) {
+            infoText.text = "Couldn't control that device. Check Home Assistant permissions."
+            infoText.visibility = View.VISIBLE
+        }
+        // Never paint an assumed state: immediately read the real HA state again.
+        updateHaUI()
     }
 
     private fun createEntityCard(entity: HomeAssistantEntity): View {
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            background = roundedBg(cardBg, dp(12).toFloat())
-            elevation = dp(4).toFloat()
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = glassBackground(0.20f, 21f)
+            elevation = dp(3).toFloat()
+            isClickable = true
+            isFocusable = true
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(76)
             ).apply {
-                setMargins(dp(12), dp(8), dp(12), dp(8))
+                setMargins(dp(2), dp(5), dp(2), dp(5))
             }
         }
 
         val icon = TextView(context).apply {
             text = entity.icon
-            textSize = 24f
-            setPadding(0, 0, dp(12), 0)
+            textSize = 23f
+            gravity = Gravity.CENTER
+            setTextColor(if (entity.desiredOn) orange else Color.rgb(193, 198, 205))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.argb(58, 255, 255, 255), Color.argb(20, 255, 255, 255))
+            ).apply {
+                cornerRadius = dp(15).toFloat()
+                setStroke(dp(1), Color.argb(36, 255, 255, 255))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply {
+                marginEnd = dp(12)
+            }
         }
         card.addView(icon)
 
+        val labels = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+        }
         val name = TextView(context).apply {
             text = entity.name
             textSize = 14f
             setTextColor(cream)
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        card.addView(name)
-
         val state = TextView(context).apply {
-            text = if (entity.isOn) "On" else "Off"
-            textSize = 12f
-            setTextColor(if (entity.isOn) orange else muted)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            gravity = Gravity.CENTER
-            setPadding(dp(12), 0, 0, 0)
+            text = if (pendingEntities.contains(entity.id)) "Updating…" else entity.displayState
+            textSize = 11f
+            setTextColor(if (entity.desiredOn) orange else muted)
+            typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+            maxLines = 1
+            setPadding(0, dp(3), 0, 0)
         }
-        card.addView(state)
+        labels.addView(name)
+        labels.addView(state)
+        card.addView(labels)
 
-        // Click listener - toggle entity
-        card.setOnClickListener {
-            animatePress(card)
-            onToggleEntity(entity.id)
+        if (entity.hasSwitch) {
+            val control = Switch(context).apply {
+                isChecked = entity.desiredOn
+                isEnabled = !pendingEntities.contains(entity.id) && entity.state != "unavailable"
+                thumbTintList = ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                    intArrayOf(orange, Color.rgb(174, 178, 184))
+                )
+                trackTintList = ColorStateList(
+                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                    intArrayOf(Color.argb(130, 255, 159, 67), Color.argb(90, 160, 164, 170))
+                )
+                setOnCheckedChangeListener { _, checked ->
+                    if (pendingEntities.add(entity.id)) {
+                        onControlEntity(entity.id, checked)
+                        updateHaUIAfterCommandPending()
+                    }
+                }
+            }
+            card.addView(control)
+            card.setOnClickListener {
+                if (!pendingEntities.contains(entity.id) && entity.state != "unavailable") {
+                    pendingEntities.add(entity.id)
+                    onControlEntity(entity.id, !entity.desiredOn)
+                    updateHaUIAfterCommandPending()
+                }
+            }
+        } else {
+            val runButton = TextView(context).apply {
+                text = if (pendingEntities.contains(entity.id)) "…" else "RUN"
+                textSize = 10f
+                letterSpacing = .08f
+                setTextColor(orange)
+                gravity = Gravity.CENTER
+                setPadding(dp(13), dp(8), dp(13), dp(8))
+                background = glassBackground(0.25f, 14f)
+                isEnabled = !pendingEntities.contains(entity.id)
+                setOnClickListener { runEntity(entity) }
+            }
+            card.addView(runButton)
+            card.setOnClickListener { runEntity(entity) }
         }
-
-        // Long press for additional actions
-        card.setOnLongClickListener {
-            animatePress(card)
-            onToggleEntity(entity.id)
-            true
-        }
-
         return card
     }
 
-    private fun createSceneCard(scene: HomeAssistantEntity): View {
-        val card = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            background = roundedBg(cardBg, dp(12).toFloat())
-            elevation = dp(4).toFloat()
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                setMargins(dp(12), dp(8), dp(12), dp(8))
-            }
-        }
-
-        val icon = TextView(context).apply {
-            text = "🎬"
-            textSize = 24f
-            setPadding(0, 0, dp(12), 0)
-        }
-        card.addView(icon)
-
-        val name = TextView(context).apply {
-            text = scene.name
-            textSize = 14f
-            setTextColor(cream)
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        card.addView(name)
-
-        val trigger = TextView(context).apply {
-            text = "Play"
-            textSize = 12f
-            setTextColor(orange)
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            gravity = Gravity.CENTER
-            setPadding(dp(12), 0, 0, 0)
-        }
-        card.addView(trigger)
-
-        card.setOnClickListener {
-            animatePress(card)
-            onTriggerScene(scene.id)
-        }
-
-        return card
-    }
-
-    private fun animatePress(view: View) {
-        view.animate()
-            .scaleX(0.95f)
-            .scaleY(0.95f)
-            .setDuration(80)
-            .withEndAction {
-                view.animate()
-                    .scaleX(1f)
-                    .scaleY(1f)
-                    .setDuration(80)
-                    .start()
-            }
-            .start()
-    }
-
-    private fun roundedBg(color: Int, radius: Float): GradientDrawable {
-        return GradientDrawable().apply {
-            setColor(color)
-            cornerRadius = radius
+    private fun runEntity(entity: HomeAssistantEntity) {
+        if (pendingEntities.add(entity.id)) {
+            onControlEntity(entity.id, null)
+            updateHaUIAfterCommandPending()
         }
     }
 
-    private fun dp(value: Int): Int {
-        return TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            value.toFloat(),
-            resources.displayMetrics
-        ).toInt()
+    private fun updateHaUIAfterCommandPending() {
+        // A short immediate refresh keeps the rest of the dashboard current;
+        // the command completion triggers another authoritative read.
+        postDelayed({ updateHaUI() }, 350)
+    }
+
+    private fun glassBackground(opacity: Float, radiusDp: Float): GradientDrawable {
+        val alpha = (255 * opacity).toInt().coerceIn(0, 255)
+        return GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(
+                Color.argb(alpha, 55, 60, 69),
+                Color.argb((alpha * .68f).toInt(), 25, 29, 36)
+            )
+        ).apply {
+            cornerRadius = dp(radiusDp.toInt()).toFloat()
+            setStroke(dp(1), Color.argb(48, 255, 255, 255))
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    fun stopClock() {
+        handler.removeCallbacks(clockRunnable)
+        handler.removeCallbacks(refreshRunnable)
+        requestGeneration++
     }
 
     override fun onDetachedFromWindow() {
