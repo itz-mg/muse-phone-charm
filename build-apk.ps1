@@ -74,7 +74,15 @@ if (-not $javaCmd) {
     Fail "Java is not on PATH. Install a JDK $MinJdk-$MaxJdk (https://adoptium.net/) or pass -JavaHome <path>."
 }
 
-$javaVersionOutput = (& java -version 2>&1 | Out-String).Trim()
+# java -version writes to stderr. Temporarily allow native stderr output while capturing it.
+$previousErrorActionPreference = $ErrorActionPreference
+try {
+    $ErrorActionPreference = "Continue"
+    $javaVersionOutput = (& java -version 2>&1 | Out-String).Trim()
+}
+finally {
+    $ErrorActionPreference = $previousErrorActionPreference
+}
 
 # Parse the feature version out of e.g.:
 #   openjdk version "25.0.1" 2025-10-21
