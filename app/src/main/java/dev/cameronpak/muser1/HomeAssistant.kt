@@ -134,7 +134,7 @@ class HomeAssistant(context: Context) {
         val domain = entityId.substringBefore('.')
         val service = when (domain) {
             "scene" -> "scene/turn_on"
-            "automation" -> "automation/trigger"
+            "automation" -> if (desiredOn == null) "automation/trigger" else if (desiredOn) "automation/turn_on" else "automation/turn_off"
             "script" -> "script/turn_on"
             "button" -> "button/press"
             "cover" -> if (desiredOn == true) "cover/open_cover" else "cover/close_cover"
@@ -185,7 +185,7 @@ data class HomeAssistantEntity(
     val hasSwitch: Boolean
         get() = domain in setOf(
             "light", "switch", "fan", "cover", "climate", "media_player", "lock",
-            "input_boolean", "humidifier", "siren", "water_heater", "remote", "vacuum"
+            "input_boolean", "humidifier", "siren", "water_heater", "remote", "vacuum", "automation"
         )
 
     val desiredOn: Boolean
