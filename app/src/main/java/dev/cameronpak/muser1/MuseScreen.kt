@@ -44,6 +44,8 @@ internal class MuseScreen(
     private var transition: ValueAnimator? = null
     private val avatar = Character(context)
     private var voiceIndicator: VoiceIndicator? = null
+    private var touchReleaseInProgress = false
+    private var accessibilityRecording = false
     private val controlsGesture = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onLongPress(event: MotionEvent) {
             if (listOf(avatar, clearHistory, latest, talkButton).none {
@@ -52,7 +54,7 @@ internal class MuseScreen(
             }) onControls()
         }
     })
-    // The state remains available to accessibility and hardware tests, but ordinary states are not labels.
+    // Keep status semantics available to accessibility services without showing a permanent status label.
     val status = text("NOT PAIRED", 11f, muted)
     val message = object : TextView(context) {
         override fun onDraw(canvas: Canvas) {
@@ -105,12 +107,28 @@ internal class MuseScreen(
             cornerRadius = dp(28).toFloat()
             setColor(orange)
         }
-        contentDescription = "Hold to talk, then release to send."
+        contentDescription = "Hold to talk, then release to send. Double-tap with accessibility enabled to start or stop a voice note."
+        isClickable = true
+        isFocusable = true
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        setOnClickListener {
+            if (!touchReleaseInProgress) {
+                if (accessibilityRecording) {
+                    accessibilityRecording = false
+                    onRelease(true)
+                } else {
+                    onPress()
+                }
+            }
+        }
         setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { onPress(); true }
                 MotionEvent.ACTION_UP -> {
                     onRelease(event.eventTime - event.downTime >= 300)
+                    touchReleaseInProgress = true
+                    performClick()
+                    touchReleaseInProgress = false
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> { onRelease(false); true }
@@ -274,6 +292,7 @@ internal class MuseScreen(
             "MUSE IS SPEAKING" -> Phase.SPEAKING
             else -> Phase.QUIET
         }
+        accessibilityRecording = phase == Phase.LISTENING
         avatar.phase = phase
         avatar.contentDescription = when (phase) {
             Phase.LISTENING -> "Muse is listening. Release to send."

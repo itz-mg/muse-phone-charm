@@ -1,9 +1,6 @@
 # Muse Phone — Redmi Note 11 port of Muse r1
 
-> **This copy is the phone port, not the upstream r1 app.** See
-> [`../SETUP.md`](../SETUP.md) for install/pairing instructions. The r1
-> docs below (`docs/lineageos.md`, `docs/setup.md` steps 4–5, the side
-> button, the scroll wheel) do **not** apply to this port.
+> **This is the touchscreen phone port, not the upstream Rabbit r1 app.** Build, install, pairing, and verification instructions are in [docs/development.md](docs/development.md). The old r1 side-button, scroll-wheel, keylayout, and LineageOS instructions do **not** apply.
 
 Turn a spare Android phone (target: Redmi Note 11, HyperOS, Android 13)
 into a Muse Charm-style gadget. Hold the character — or the orange
@@ -16,9 +13,7 @@ It is not an official Meta app. App label: **Muse Phone**, package
 
 ## Get started
 
-See [`../SETUP.md`](../SETUP.md): install the APK, provision your SDK
-token over USB, pair from the Muse app, set HyperOS permissions, and
-optionally set Muse Phone as the Home app (reversible).
+Follow [Build and verify](docs/development.md) to build and install the APK, securely provision your SDK token, pair from the Muse app, and configure Android permissions. Setting Muse Phone as the Home app is optional and reversible.
 
 ## What changed vs upstream muse-r1
 
@@ -27,17 +22,12 @@ optionally set Muse Phone as the Home app (reversible).
   `app/src/main/res/drawable-nodpi/muse_character.png`). The upstream
   character's redistribution rights were never established, so it is not
   reused.
-- **Talk controls:** hold-the-character on screen is the main control, plus
-  a large on-screen **HOLD TO TALK** pill button (orange, bottom centre)
-  that shows LISTENING / THINKING / SPEAKING states. Layout is portrait
-  1080×2400; the hint moved above the button and the conversation scroll
-  clears it.
+- **Talk controls:** hold the character or the orange **HOLD TO TALK** button to record; release to send. The button also supports TalkBack: double-tap to start recording, then double-tap again to send. It shows LISTENING / THINKING / SPEAKING states. The layout adapts to the phone's landscape display; the hint sits above the button and the conversation scroll clears it.
 - **Rabbit r1 hardware removed:** `SideButtonService` + `SideButtonGesture`
   (accessibility service, tap-to-lock, wheel volume), the `mtk-kpd.kl`
   keylayout, and `SideButtonGestureTest` are deleted. No LineageOS install,
   no power-button replacement, no keylayout — the power button works
-  normally. The 20-second recording cap now always auto-submits on release
-  (the old "hold to keep, wheel to discard" path is gone).
+  normally. Recordings auto-submit when the 20-second limit is reached.
 - **HOME is optional and reversible:** device controls now offer
   **Exit to launcher**, which opens the Home-app chooser; the app never
   traps the user in Muse.
@@ -54,15 +44,7 @@ optionally set Muse Phone as the Home app (reversible).
 - Android text-to-speech, not Muse's native voice. Missing transcripts do not block replies or playback.
 - Pairing preserved by same-signed app updates. Uninstalling or clearing app data requires pairing again.
 
-This project currently uses source-built debug APKs (see `../build.sh`;
-Gradle is not used — its daemon IPC is blocked in this VM).
-See [verification status and limitations](docs/development.md#verification-status) before relying on a feature or firmware configuration.
-**Not yet verified on real hardware:** BLE pairing on the Redmi Note 11,
-first launch / TTS on HyperOS, and the 1080×2400 layout have not been
-exercised on a physical phone. Clean build + APK signature + 29/29 JVM
-unit tests pass (see `../SETUP.md`).
-The instrumentation tests in `app/src/androidTest` still cover the removed
-side-button service and were not ported; they are not part of this build.
+Build the debug APK with the Gradle wrapper or the Windows helper script described in [docs/development.md](docs/development.md). The JVM unit tests are run as part of the standard Windows build. The obsolete Rabbit side-button instrumentation suite has been removed. **Not yet verified on the physical Redmi Note 11:** touchscreen recording, microphone capture, BLE pairing, Muse replies, and text-to-speech on HyperOS still require hands-on testing.
 
 ## For contributors
 

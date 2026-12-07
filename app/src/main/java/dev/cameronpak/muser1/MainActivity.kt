@@ -390,7 +390,9 @@ class MainActivity : Activity() {
             return
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1); return
+            updateStatus("MICROPHONE PERMISSION NEEDED")
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+            return
         }
         speech.stop()
         lateinit var capture: VoiceRecorder
@@ -506,7 +508,25 @@ class MainActivity : Activity() {
     override fun onDestroy() { idleHandler.removeCallbacks(idleRunnable); speech.close(); scope.cancel(); super.onDestroy() }
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
-        if (code == 2 && results.all { it == PackageManager.PERMISSION_GRANTED }) startPairing()
+        when (code) {
+            1 -> {
+                if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                    updateStatus("READY")
+                    screen.showNotice("Microphone enabled.\n\nHold the orange button or Muse character to start talking.")
+                } else {
+                    updateStatus("MICROPHONE PERMISSION DENIED")
+                    screen.showNotice("Microphone access is required for voice notes. Enable it in Android app permissions, then try again.")
+                }
+            }
+            2 -> {
+                if (results.isNotEmpty() && results.all { it == PackageManager.PERMISSION_GRANTED }) startPairing()
+                else {
+                    pairingRequested = false
+                    updateStatus("BLUETOOTH PERMISSION DENIED")
+                    screen.showNotice("Bluetooth permissions are required to pair this phone with Muse. Enable them in Android app permissions.")
+                }
+            }
+        }
     }
 
     companion object {
