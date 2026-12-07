@@ -54,7 +54,7 @@ internal class MuseScreen(
             }) onControls()
         }
     })
-    // The state remains available to accessibility and hardware tests, but ordinary states are not labels.
+    // Keep status semantics available to accessibility services without showing a permanent status label.
     val status = text("NOT PAIRED", 11f, muted)
     val message = object : TextView(context) {
         override fun onDraw(canvas: Canvas) {
