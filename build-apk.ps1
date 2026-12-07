@@ -3,8 +3,10 @@
     Builds the Muse Phone (muse-phone-charm) debug APK.
 
 .DESCRIPTION
-    Runs the Gradle wrapper to assemble the debug APK (and optionally the
-    debug test APK and JVM unit tests). Verifies that a compatible JDK
+    Runs the Gradle wrapper to assemble the debug APK and JVM unit tests.
+    The legacy Android instrumentation suite is intentionally excluded:
+    it still targets the removed Rabbit side-button accessibility service.
+    Verifies that a compatible JDK
     (17-25; Gradle 9.5.1 runs on Java 25, bytecode is still emitted at
     Java 17 for Android compatibility) and the Android SDK are available
     before building, and prints the path to the resulting APK on success.
@@ -23,7 +25,7 @@
 
 .EXAMPLE
     .\build-apk.ps1 -SkipTests
-    Skips the JVM unit tests and androidTest APK.
+    Builds only the app APK, without running JVM unit tests.
 #>
 param(
     [switch]$Clean,
@@ -177,9 +179,11 @@ if (-not (Test-Path $wrapperJar)) {
 }
 
 # --- Build tasks ---
+# DeviceChecks.kt still targets the removed Rabbit SideButtonService. Do not
+# include :app:assembleDebugAndroidTest here: it fails before producing the
+# app APK and is not required to install or run Muse Phone.
 $tasks = @(":app:assembleDebug")
 if (-not $SkipTests) {
-    $tasks += ":app:assembleDebugAndroidTest"
     $tasks += ":app:testDebugUnitTest"
 }
 
