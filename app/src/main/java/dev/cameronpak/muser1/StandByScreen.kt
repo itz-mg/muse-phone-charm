@@ -35,6 +35,8 @@ class StandByScreen(
     private val orange = Color.rgb(255, 159, 67)
     private val handler = Handler(Looper.getMainLooper())
     private var requestGeneration = 0
+    private var refreshInFlight = false
+    private var refreshAgain = false
     private var knownEntities: List<HomeAssistantEntity> = emptyList()
     private val pendingEntities = mutableSetOf<String>()
 
@@ -198,6 +200,8 @@ class StandByScreen(
     fun updateHaUI() {
         if (!homeAssistant.isSignedIn) {
             requestGeneration++
+            refreshInFlight = false
+            refreshAgain = false
             haHeader.visibility = View.GONE
             haScrollView.visibility = View.GONE
             infoText.visibility = View.GONE
@@ -208,10 +212,16 @@ class StandByScreen(
         haHeader.visibility = View.VISIBLE
         haScrollView.visibility = View.VISIBLE
         signInPrompt.visibility = View.GONE
+        if (refreshInFlight) {
+            refreshAgain = true
+            return
+        }
+        refreshInFlight = true
         val generation = ++requestGeneration
         homeAssistant.getStates { result ->
             post {
                 if (generation != requestGeneration || !isAttachedToWindow) return@post
+                refreshInFlight = false
                 result.fold(
                     onSuccess = { entities ->
                         knownEntities = entities
@@ -234,6 +244,10 @@ class StandByScreen(
                         }
                     }
                 )
+                if (refreshAgain) {
+                    refreshAgain = false
+                    postDelayed({ updateHaUI() }, 160)
+                }
             }
         }
     }
