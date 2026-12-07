@@ -117,7 +117,6 @@ internal class MuseScreen(
                     accessibilityRecording = false
                     onRelease(true)
                 } else {
-                    accessibilityRecording = true
                     onPress()
                 }
             }
