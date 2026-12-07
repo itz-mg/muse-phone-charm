@@ -122,9 +122,8 @@ class MainActivity : Activity() {
             homeAssistant,
             ::exitStandbyMode,
             ::showHaSignInDialog,
-            ::signOutHa,
-            ::toggleHaEntity,
-            ::triggerHaScene
+            ::controlHaEntity,
+            ::showHaEntityPicker
         )
         setContentView(standByScreen)
         standByScreen?.updateHaUI()
@@ -165,8 +164,27 @@ class MainActivity : Activity() {
                 val url = urlInput.text.toString().trim()
                 val token = tokenInput.text.toString().trim()
                 if (url.isNotEmpty() && token.isNotEmpty()) {
+                    val parsed = android.net.Uri.parse(url)
+                    val scheme = parsed.scheme?.lowercase()
+                    val host = parsed.host?.lowercase().orEmpty()
+                    val isPrivateHost = host == "localhost" || host.endsWith(".local") ||
+                        host.startsWith("10.") || host.startsWith("192.168.") ||
+                        (host.startsWith("172.") && host.split(".").getOrNull(1)?.toIntOrNull() in 16..31)
+                    if (scheme != "https" && !(scheme == "http" && isPrivateHost)) {
+                        android.widget.Toast.makeText(this, "Use HTTPS, or HTTP only for a trusted local Home Assistant address.", android.widget.Toast.LENGTH_LONG).show()
+                        return@setPositiveButton
+                    }
                     homeAssistant.signIn(url, token)
-                    standByScreen?.updateHaUI()
+                    homeAssistant.testConnection { result ->
+                        runOnUiThread {
+                            if (result.isSuccess) {
+                                standByScreen?.updateHaUI()
+                                android.widget.Toast.makeText(this, "Home Assistant connected", android.widget.Toast.LENGTH_SHORT).show()
+                            } else {
+                                android.widget.Toast.makeText(this, "Home Assistant connection failed: ${result.exceptionOrNull()?.message}", android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -182,15 +200,109 @@ class MainActivity : Activity() {
         standByScreen?.updateHaUI()
     }
 
-    private fun toggleHaEntity(entityId: String) {
-        homeAssistant.toggleEntity(entityId) {
-            standByScreen?.updateHaUI()
+    private fun controlHaEntity(entityId: String, desiredOn: Boolean?) {
+        homeAssistant.controlEntity(entityId, desiredOn) { result ->
+            runOnUiThread {
+                standByScreen?.commandFinished(entityId, result.isSuccess)
+                if (result.isFailure) {
+                    android.widget.Toast.makeText(
+                        this,
+                        result.exceptionOrNull()?.message ?: "Home Assistant command failed",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
         }
     }
 
-    private fun triggerHaScene(sceneId: String) {
-        homeAssistant.triggerScene(sceneId) {
-            standByScreen?.updateHaUI()
+    private fun showHaEntityPicker() {
+        if (!homeAssistant.isSignedIn) {
+            showHaSignInDialog()
+            return
+        }
+        homeAssistant.getStates { result ->
+            runOnUiThread {
+                val entities = result.getOrElse {
+                    android.widget.Toast.makeText(
+                        this,
+                        "Couldn't load Home Assistant entities: ${it.message ?: "connection error"}",
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
+                    return@runOnUiThread
+                }
+                if (entities.isEmpty()) {
+                    android.widget.Toast.makeText(this, "No supported Home Assistant entities were found.", android.widget.Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+
+                val selected = homeAssistant.selectedEntityIds.toMutableSet()
+                val root = android.widget.LinearLayout(this).apply {
+                    orientation = android.widget.LinearLayout.VERTICAL
+                    setPadding(24, 8, 24, 8)
+                }
+                val search = android.widget.EditText(this).apply {
+                    hint = "Search devices and automations"
+                    singleLine = true
+                    setPadding(18, 8, 18, 8)
+                }
+                val list = android.widget.LinearLayout(this).apply {
+                    orientation = android.widget.LinearLayout.VERTICAL
+                }
+                val scroll = android.widget.ScrollView(this).apply {
+                    addView(list)
+                }
+                root.addView(search)
+                root.addView(scroll, android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT, (minOf(resources.displayMetrics.heightPixels * .55f, 520f * resources.displayMetrics.density)).toInt()
+                ))
+
+                fun renderOptions(query: String) {
+                    list.removeAllViews()
+                    val matches = entities.filter {
+                        query.isBlank() || it.name.contains(query, true) || it.id.contains(query, true)
+                    }
+                    matches.forEach { entity ->
+                        val checkbox = android.widget.CheckBox(this).apply {
+                            text = "${entity.name}\n${entity.id} · ${entity.displayState}"
+                            textSize = 14f
+                            isChecked = entity.id in selected
+                            setPadding(8, 10, 8, 10)
+                            setOnCheckedChangeListener { _, checked ->
+                                if (checked) selected.add(entity.id) else selected.remove(entity.id)
+                            }
+                        }
+                        list.addView(checkbox)
+                    }
+                    if (matches.isEmpty()) {
+                        list.addView(android.widget.TextView(this).apply {
+                            text = "No matching entities"
+                            setPadding(16, 24, 16, 24)
+                        })
+                    }
+                }
+                renderOptions("")
+                search.addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = renderOptions(s?.toString().orEmpty())
+                    override fun afterTextChanged(s: android.text.Editable?) = Unit
+                })
+
+                val dialog = AlertDialog.Builder(this)
+                    .setTitle("Choose Home controls")
+                    .setMessage("Select the devices, scenes and automations to show on your Muse screen.")
+                    .setView(root)
+                    .setPositiveButton("Save", null)
+                    .setNegativeButton("Cancel", null)
+                    .create()
+                dialog.setOnShowListener {
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        homeAssistant.saveSelectedEntities(selected)
+                        dialog.dismiss()
+                        standByScreen?.updateHaUI()
+                    }
+                }
+                dialog.show()
+            }
         }
     }
 
@@ -252,15 +364,23 @@ class MainActivity : Activity() {
         val paired = store.credentials() != null
         controls = AlertDialog.Builder(this)
             .setTitle("Device controls")
-            .setItems(arrayOf(if (paired) "Reconnect to Muse" else "Pair with Muse", "Android settings",
-                "Return to idle", "Show conversation", "Exit to launcher", "Home Assistant controls")) { _, item ->
+            .setItems(arrayOf(
+                if (paired) "Reconnect to Muse" else "Pair with Muse",
+                "Android settings",
+                "Return to idle",
+                "Show conversation",
+                "Exit to launcher",
+                if (homeAssistant.isSignedIn) "Choose Home Assistant controls" else "Connect Home Assistant",
+                if (homeAssistant.isSignedIn) "Disconnect Home Assistant" else " "
+            )) { _, item ->
                 when (item) {
                     0 -> if (paired) { disconnect(); connect() } else startPairing()
                     1 -> startActivity(Intent(Settings.ACTION_SETTINGS))
                     2 -> screen.showIdle()
                     3 -> if (hasConversation) renderConversation()
                     4 -> openHomeSettings()
-                    5 -> signInHa()
+                    5 -> if (homeAssistant.isSignedIn) showHaEntityPicker() else signInHa()
+                    6 -> if (homeAssistant.isSignedIn) signOutHa()
                 }
             }
             .setNegativeButton("Back to Muse", null)
