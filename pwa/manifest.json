@@ -1,22 +1,19 @@
 {
   "name": "Muse Phone",
   "short_name": "MusePhone",
-  "description": "Muse Phone PWA - StandBy mode, Home Assistant, and Muse voice assistant",
-  "start_url": "/",
+  "description": "Muse Phone PWA - StandBy mode, Home Assistant, and the Muse voice assistant",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "orientation": "landscape",
   "background_color": "#050505",
   "theme_color": "#050505",
   "icons": [
     {
-      "src": "icons/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png"
-    },
-    {
-      "src": "icons/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png"
+      "src": "icons/muse_character.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any maskable"
     }
   ]
 }

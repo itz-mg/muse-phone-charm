@@ -1,276 +1,136 @@
-/**
- * StandBy mode for Muse Phone PWA.
- * Apple iPhone StandBy style with live clock and Home Assistant controls.
- */
-class StandByMode {
-  constructor() {
-    this.clockEl = document.getElementById('standby-clock');
-    this.dateEl = document.getElementById('standby-date');
-    this.haControls = document.getElementById('ha-controls');
-    this.signinPrompt = document.getElementById('signin-prompt');
-    this.haTitle = document.querySelector('.standby-ha-title');
-    this.lastTouchTime = Date.now();
-    
-    this.clockHandler = null;
-    this.idleTimeout = null;
-    this.idleMs = 30000; // 30 seconds
-    
-    this.init();
-  }
+/* Muse Phone PWA - StandBy mode (Apple StandBy-style clock + Home Assistant cards). */
+'use strict';
 
-  init() {
-    this.startClock();
-    this.setupTouchListener();
-    this.updateHaUI();
-  }
+(function () {
+  class StandByMode {
+    constructor(options) {
+      this.ha = options.ha;
+      this.onExit = options.onExit || (() => {});
+      this.onSignIn = options.onSignIn || (() => {});
+      this.isBusy = options.isBusy || (() => false);
+      this.screen = document.getElementById('standby-screen');
+      this.clockEl = document.getElementById('standby-clock');
+      this.dateEl = document.getElementById('standby-date');
+      this.listEl = document.getElementById('ha-list');
+      this.signinEl = document.getElementById('ha-signin');
+      this.timer = null;
+      this.active = false;
 
-  /** Start the live clock (updates every second) */
-  startClock() {
-    this.updateClock();
-    this.clockHandler = setInterval(() => this.updateClock(), 1000);
-  }
+      this.signinEl.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.onSignIn();
+      });
+      this.screen.addEventListener('click', (event) => {
+        if (event.target.closest('.ha-card') || event.target.closest('.ha-signin')) return;
+        this.exit();
+      });
+    }
 
-  updateClock() {
-    const now = new Date();
-    const hours = now.getHours();
-    const minutes = now.getMinutes();
-    const amPm = hours >= 12 ? 'PM' : 'AM';
-    const displayHour = hours % 12 || 12;
-    this.clockEl.textContent = `${displayHour}:${minutes < 10 ? '0' : ''}${minutes} ${amPm}`;
-    
-    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-    this.dateEl.textContent = `${days[now.getDay()]}, ${months[now.getMonth()]} ${now.getDate()}`;
-  }
+    enter() {
+      if (this.active) return;
+      this.active = true;
+      this.screen.classList.add('active');
+      document.getElementById('muse-screen').classList.remove('active');
+      this._updateClock();
+      this.timer = setInterval(() => this._updateClock(), 1000);
+      this.refresh();
+    }
 
-  /** Start idle timeout - returns to Muse screen after 30s of inactivity */
-  startIdleTimer() {
-    this.lastTouchTime = Date.now();
-    clearTimeout(this.idleTimeout);
-    this.idleTimeout = setTimeout(() => this.returnToMuse(), this.idleMs);
-  }
-
-  setupTouchListener() {
-    document.addEventListener('touchstart', () => {
-      this.lastTouchTime = Date.now();
-      this.startIdleTimer();
-    }, { passive: true });
-    
-    document.addEventListener('mousedown', () => {
-      this.lastTouchTime = Date.now();
-      this.startIdleTimer();
-    });
-  }
-
-  /** Return to Muse screen */
-  returnToMuse() {
-    clearInterval(this.clockHandler);
-    document.body.classList.add('transition-out');
-    setTimeout(() => {
+    exit() {
+      if (!this.active) return;
+      this.active = false;
+      this.stop();
+      this.screen.classList.remove('active');
       document.getElementById('muse-screen').classList.add('active');
-      document.getElementById('standby-screen').classList.remove('active');
-      document.body.classList.remove('transition-out');
-    }, 300);
-  }
-
-  /** Update HA UI based on sign-in status */
-  updateHaUI(signedIn) {
-    // Check if already signed in from localStorage
-    if (signedIn === undefined) {
-      const ha = window.haInstance;
-      signedIn = ha && ha.isSignedIn;
+      this.onExit();
     }
-    
-    if (signedIn) {
-      this.signinPrompt.style.display = 'none';
-      this.haTitle.style.display = 'block';
-      this.haControls.style.display = 'block';
-      this.loadHaEntities();
-    } else {
-      this.signinPrompt.style.display = 'block';
-      this.haTitle.style.display = 'none';
-      this.haControls.style.display = 'none';
+
+    stop() {
+      if (this.timer) clearInterval(this.timer);
+      this.timer = null;
+    }
+
+    _updateClock() {
+      const now = new Date();
+      const hours = now.getHours();
+      const amPm = hours >= 12 ? 'PM' : 'AM';
+      const hour = hours % 12 || 12;
+      const minute = String(now.getMinutes()).padStart(2, '0');
+      this.clockEl.textContent = hour + ':' + minute + ' ' + amPm;
+      const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+      const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+      this.dateEl.textContent = days[now.getDay()] + ', ' + months[now.getMonth()] + ' ' + now.getDate();
+    }
+
+    async refresh() {
+      if (!this.ha || !this.ha.isSignedIn) {
+        this.signinEl.classList.remove('hidden');
+        this.listEl.innerHTML = '';
+        this.listEl.classList.add('hidden');
+        return;
+      }
+      this.signinEl.classList.add('hidden');
+      this.listEl.classList.remove('hidden');
+      try {
+        const entities = await this.ha.getStates();
+        const scenes = await this.ha.getScenes();
+        this._render(entities.slice(0, 8), scenes.slice(0, 4));
+      } catch (error) {
+        this.listEl.innerHTML = '';
+        const note = document.createElement('div');
+        note.className = 'ha-signin';
+        note.textContent = 'Could not reach Home Assistant. Tap to update settings.';
+        note.addEventListener('click', (event) => { event.stopPropagation(); this.onSignIn(); });
+        this.listEl.appendChild(note);
+      }
+    }
+
+    _render(entities, scenes) {
+      this.listEl.innerHTML = '';
+      for (const entity of entities) this.listEl.appendChild(this._card(entity, false));
+      if (scenes.length) {
+        const label = document.createElement('div');
+        label.className = 'section-label';
+        label.style.marginTop = '10px';
+        label.textContent = 'Scenes';
+        this.listEl.appendChild(label);
+        for (const scene of scenes) this.listEl.appendChild(this._card(scene, true));
+      }
+      if (!entities.length && !scenes.length) {
+        const empty = document.createElement('div');
+        empty.className = 'empty';
+        empty.textContent = 'No controllable devices found.';
+        this.listEl.appendChild(empty);
+      }
+    }
+
+    _card(entity, isScene) {
+      const card = document.createElement('div');
+      card.className = 'ha-card' + (entity.isOn ? ' on' : '');
+      const icon = document.createElement('span');
+      icon.className = 'ha-icon';
+      icon.textContent = isScene ? '🎬' : entity.icon;
+      const name = document.createElement('span');
+      name.className = 'ha-name';
+      name.textContent = entity.name;
+      const state = document.createElement('span');
+      state.className = 'ha-state';
+      state.textContent = isScene ? 'Run' : (entity.isOn ? 'On' : 'Off');
+      card.append(icon, name, state);
+
+      card.addEventListener('click', async (event) => {
+        event.stopPropagation();
+        card.style.transform = 'scale(0.97)';
+        setTimeout(() => { card.style.transform = ''; }, 90);
+        try {
+          if (isScene) await this.ha.triggerScene(entity.id);
+          else await this.ha.toggleEntity(entity.id);
+          this.refresh();
+        } catch (_) { /* surfaced by refresh */ }
+      });
+      return card;
     }
   }
 
-  loadHaEntities() {
-    const ha = window.haInstance;
-    if (!ha || !ha.isSignedIn) return this.showSignIn();
-    
-    ha.getStates().then(entities => {
-      this.haControls.innerHTML = '';
-      
-      // Entity cards header
-      const header = document.createElement('div');
-      header.style.fontSize = '12px';
-      header.style.color = '#787369';
-      header.style.textTransform = 'uppercase';
-      header.style.letterSpacing = '1px';
-      header.textContent = 'Entities';
-      this.haControls.appendChild(header);
-      
-      entities.slice(0, 6).forEach(entity => {
-        const card = this.createEntityCard(entity);
-        this.haControls.appendChild(card);
-      });
-      
-      // Scenes section
-      ha.getScenes().then(scenes => {
-        if (scenes.length > 0) {
-          const sceneTitle = document.createElement('div');
-          sceneTitle.style.fontSize = '12px';
-          sceneTitle.style.color = '#787369';
-          sceneTitle.style.textTransform = 'uppercase';
-          sceneTitle.style.letterSpacing = '1px';
-          sceneTitle.style.marginTop = '16px';
-          sceneTitle.textContent = 'Scenes';
-          this.haControls.appendChild(sceneTitle);
-          
-          scenes.slice(0, 4).forEach(scene => {
-            const card = this.createSceneCard(scene);
-            this.haControls.appendChild(card);
-          });
-        }
-      });
-    }).catch(err => {
-      console.error('Failed to load HA entities:', err);
-      this.showSignIn();
-    });
-  }
-
-  createEntityCard(entity) {
-    const card = document.createElement('div');
-    card.className = 'ha-entity-card';
-    card.innerHTML = `
-      <span class="ha-entity-icon">${entity.icon}</span>
-      <span class="ha-entity-name">${entity.name}</span>
-      <span class="ha-entity-state ${entity.isOn ? 'on' : 'off'}">${entity.isOn ? 'On' : 'Off'}</span>
-    `;
-    
-    card.addEventListener('click', () => {
-      // Animate press
-      card.style.transform = 'scale(0.96)';
-      setTimeout(() => card.style.transform = '', 80);
-      
-      // Toggle entity
-      ha.toggleEntity(entity.id).then(success => {
-        if (success) {
-          // Update display
-          const stateEl = card.querySelector('.ha-entity-state');
-          stateEl.textContent = ha.isOn(entity.state) ? 'On' : 'Off';
-          stateEl.className = `ha-entity-state ${ha.isOn(entity.state) ? 'on' : 'off'}`;
-        }
-      });
-    });
-    
-    card.addEventListener('touchstart', (e) => {
-      e.preventDefault();
-      card.style.transform = 'scale(0.96)';
-    });
-    
-    card.addEventListener('touchend', () => {
-      card.style.transform = '';
-    });
-    
-    return card;
-  }
-
-  createSceneCard(scene) {
-    const card = document.createElement('div');
-    card.className = 'ha-entity-card';
-    card.innerHTML = `
-      <span class="ha-entity-icon">🎬</span>
-      <span class="ha-entity-name">${scene.name}</span>
-      <span class="ha-entity-state">Play</span>
-    `;
-    
-    card.addEventListener('click', () => {
-      card.style.transform = 'scale(0.96)';
-      setTimeout(() => card.style.transform = '', 80);
-      
-      ha.triggerScene(scene.id).then(success => {
-        if (success) {
-          // Could show a brief confirmation
-        }
-      });
-    });
-    
-    card.addEventListener('touchstart', (e) => {
-      e.preventDefault();
-      card.style.transform = 'scale(0.96)';
-    });
-    
-    card.addEventListener('touchend', () => {
-      card.style.transform = '';
-    });
-    
-    return card;
-  }
-
-  showSignIn() {
-    this.signinPrompt.style.display = 'block';
-    this.haTitle.style.display = 'none';
-    this.haControls.style.display = 'none';
-  }
-}
-
-// Initialize on DOMContent
-document.addEventListener('DOMContentLoaded', () => {
-  window.standbyMode = new StandByMode();
-  window.haInstance = new HomeAssistant();
-  
-  // Load stored auth
-  window.haInstance.loadStoredAuth();
-  window.standbyMode.updateHaUI();
-  
-  // Sign in modal handlers
-  const signinBtn = document.getElementById('ha-signin-btn');
-  const urlInput = document.getElementById('ha-url');
-  const tokenInput = document.getElementById('ha-token');
-  
-  signinBtn.addEventListener('click', () => {
-    const url = urlInput.value.trim();
-    const token = tokenInput.value.trim();
-    if (url && token) {
-      window.haInstance.setUrl(url);
-      window.haInstance.setToken(token);
-      window.standbyMode.updateHaUI(true);
-    }
-  });
-  
-  // Sign out
-  const signoutBtn = document.getElementById('ha-signout-btn');
-  signoutBtn.addEventListener('click', () => {
-    window.haInstance.signOut();
-    window.standbyMode.updateHaUI();
-  });
-  
-  // Modal open/close
-  document.querySelectorAll('[data-action="ha"]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.getElementById('ha-signin-modal').classList.remove('hidden');
-    });
-  });
-  
-  document.querySelectorAll('.modal-close').forEach(btn => {
-    btn.addEventListener('click', () => {
-      btn.closest('.modal').classList.add('hidden');
-    });
-  });
-  
-  // Close modal on outside click
-  document.getElementById('ha-signin-modal').addEventListener('click', (e) => {
-    if (e.target === e.currentTarget) {
-      document.getElementById('ha-signin-modal').classList.add('hidden');
-    }
-  });
-  
-  // Standby exit (tap anywhere)
-  document.getElementById('standby-screen').addEventListener('click', (e) => {
-    if (e.target.closest('.ha-entity-card')) return; // Don't exit if clicking entity
-    window.standbyMode.returnToMuse();
-  });
-  
-  // Idle timer start on first interaction
-  window.standbyMode.startIdleTimer();
-});
+  window.StandByMode = StandByMode;
+})();

@@ -8,86 +8,112 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Muse Phone">
   <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icons/muse_character.png">
   <link rel="stylesheet" href="css/style.css">
   <title>Muse Phone</title>
 </head>
 <body>
-  <!-- Muse Screen (main app) -->
-  <div id="muse-screen" class="screen active">
-    <div class="muse-container">
-      <div class="status-bar">
-        <span id="status-text">NOT PAIRED</span>
-      </div>
-      <div class="avatar-container">
-        <img id="muse-avatar" src="icons/avatar-placeholder.svg" alt="Muse Avatar" class="avatar">
-      </div>
-      <div class="conversation" id="conversation">
-        <div class="idle-message" id="idle-message">Hold to talk</div>
-      </div>
-      <div class="controls">
-        <button id="hold-to-talk" class="hold-button">HOLD TO TALK</button>
-        <button id="device-controls" class="icon-button">⚙</button>
-      </div>
-    </div>
-  </div>
+  <div id="app">
+    <!-- Muse screen -->
+    <main id="muse-screen" class="screen active">
+      <header class="topbar">
+        <span id="status-pill" class="pill" data-state="idle">NOT PAIRED</span>
+        <button id="open-settings" class="icon-btn" aria-label="Settings">⚙</button>
+      </header>
 
-  <!-- StandBy Screen -->
-  <div id="standby-screen" class="screen">
-    <div class="standby-layout">
-      <!-- Left: Clock -->
-      <div class="standby-clock-section">
-        <div class="standby-clock" id="standby-clock">12:00 AM</div>
-        <div class="standby-date" id="standby-date">Monday, January 1</div>
-      </div>
-      <!-- Right: Home Assistant -->
-      <div class="standby-ha-section">
-        <div class="standby-ha-title">Home Assistant</div>
-        <div class="standby-ha-scroll" id="ha-controls">
-          <!-- HA entity cards injected here -->
+      <section class="stage">
+        <div class="avatar-wrap" id="avatar-wrap">
+          <img id="avatar" src="icons/muse_character.png" alt="Muse avatar" class="avatar">
+          <div class="avatar-ring" id="avatar-ring"></div>
         </div>
-        <div class="standby-signin-prompt" id="signin-prompt">
-          Tap to sign in to Home Assistant
+        <div class="transcript" id="transcript" aria-live="polite">
+          <div class="empty" id="empty-hint">Hold the button to talk</div>
+        </div>
+      </section>
+
+      <footer class="dock">
+        <button id="hold-to-talk" class="talk-btn" aria-label="Hold to talk">
+          <span class="talk-label">HOLD TO TALK</span>
+          <span class="talk-wave" aria-hidden="true"></span>
+        </button>
+      </footer>
+    </main>
+
+    <!-- StandBy screen -->
+    <section id="standby-screen" class="screen standby" aria-label="StandBy mode">
+      <div class="standby-clock">
+        <div id="standby-clock" class="clock">12:00 AM</div>
+        <div id="standby-date" class="date">Monday, January 1</div>
+      </div>
+      <div class="standby-ha">
+        <div class="section-label">Home Assistant</div>
+        <div id="ha-list" class="ha-list"></div>
+        <div id="ha-signin" class="ha-signin">Tap to sign in to Home Assistant</div>
+      </div>
+      <div class="standby-hint">Tap anywhere to return to Muse</div>
+    </section>
+
+    <!-- Settings sheet -->
+    <div id="settings" class="sheet hidden" role="dialog" aria-modal="true" aria-label="Settings">
+      <div class="sheet-panel">
+        <header class="sheet-head">
+          <h2>Settings</h2>
+          <button id="close-settings" class="icon-btn" aria-label="Close">✕</button>
+        </header>
+
+        <div class="sheet-body">
+          <section class="group">
+            <h3>Muse account</h3>
+            <p class="hint">Credentials come from pairing the phone with the Muse app. Paste them here once; they are stored locally on this device.</p>
+            <label>Device ID<input id="cred-device" autocomplete="off" placeholder="hatch-link:aa:bb:cc:dd:ee:ff"></label>
+            <label>Access token<input id="cred-access" autocomplete="off" placeholder="access token"></label>
+            <label>Refresh token<input id="cred-refresh" autocomplete="off" placeholder="refresh token"></label>
+            <label>SDK token (optional)<input id="cred-sdk" autocomplete="off" placeholder="sdk token"></label>
+            <label>API URL<input id="cred-api" autocomplete="off" placeholder="https://api.muse.ai"></label>
+            <label>Noise host<input id="cred-noise" autocomplete="off" placeholder="hatch.metaaivm.com"></label>
+            <div class="row">
+              <button id="save-credentials" class="primary-btn">Save &amp; Connect</button>
+              <button id="disconnect" class="ghost-btn">Disconnect</button>
+            </div>
+          </section>
+
+          <section class="group">
+            <h3>Home Assistant</h3>
+            <label>URL<input id="ha-url" autocomplete="off" placeholder="http://192.168.1.100:8123"></label>
+            <label>Long-lived token<input id="ha-token" type="password" autocomplete="off" placeholder="token"></label>
+            <div class="row">
+              <button id="save-ha" class="primary-btn">Save</button>
+              <button id="signout-ha" class="ghost-btn">Sign out</button>
+            </div>
+          </section>
+
+          <section class="group">
+            <h3>Device</h3>
+            <div class="row">
+              <button id="enter-standby" class="ghost-btn">Enter StandBy</button>
+              <button id="clear-history" class="danger-btn">Clear history</button>
+            </div>
+          </section>
         </div>
       </div>
     </div>
-    <div class="standby-exit-hint">Tap anywhere to return to Muse</div>
   </div>
 
-  <!-- Device Controls Modal -->
-  <div id="controls-modal" class="modal hidden">
-    <div class="modal-content">
-      <h2>Device Controls</h2>
-      <button class="modal-btn" data-action="pair">Pair with Muse</button>
-      <button class="modal-btn" data-action="settings">Android Settings</button>
-      <button class="modal-btn" data-action="idle">Return to idle</button>
-      <button class="modal-btn" data-action="conversation">Show conversation</button>
-      <button class="modal-btn" data-action="ha">Home Assistant controls</button>
-      <button class="modal-btn" data-action="exit">Exit to launcher</button>
-      <button class="modal-btn modal-close" data-action="close">Back to Muse</button>
-    </div>
-  </div>
-
-  <!-- HA Sign In Modal -->
-  <div id="ha-signin-modal" class="modal hidden">
-    <div class="modal-content">
-      <h2>Sign in to Home Assistant</h2>
-      <input type="url" id="ha-url" placeholder="Home Assistant URL (e.g., http://192.168.1.100:8123)" class="modal-input">
-      <input type="password" id="ha-token" placeholder="Long-lived access token" class="modal-input">
-      <div class="modal-buttons">
-        <button class="modal-btn" id="ha-signin-btn">Sign In</button>
-        <button class="modal-btn modal-close" id="ha-cancel-btn">Cancel</button>
-      </div>
-      <button class="modal-btn modal-danger" id="ha-signout-btn" style="display:none">Sign Out</button>
-    </div>
-  </div>
-
+  <script src="js/crypto.js"></script>
+  <script src="js/wire.js"></script>
+  <script src="js/noise.js"></script>
+  <script src="js/replies.js"></script>
+  <script src="js/museconnection.js"></script>
+  <script src="js/voice.js"></script>
+  <script src="js/speech.js"></script>
+  <script src="js/history.js"></script>
+  <script src="js/pairing.js"></script>
   <script src="js/homeassistant.js"></script>
   <script src="js/standby.js"></script>
-  <script src="js/muse.js"></script>
   <script src="js/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('service-worker.js').catch(() => {});
+      window.addEventListener('load', () => navigator.serviceWorker.register('service-worker.js').catch(() => {}));
     }
   </script>
 </body>
