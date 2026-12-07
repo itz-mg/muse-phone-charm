@@ -59,7 +59,7 @@ class HomeAssistant(context: Context) {
         val secondOctet = host.split(".").getOrNull(1)?.toIntOrNull()
         val privateHost = host == "localhost" || host == "127.0.0.1" || host.startsWith("127.") ||
             host.endsWith(".local") || host.startsWith("10.") || host.startsWith("192.168.") ||
-            (host.startsWith("172.") && secondOctet in 16..31)
+            (host.startsWith("172.") && secondOctet?.let { it in 16..31 } == true)
         require(scheme == "https" || (scheme == "http" && privateHost)) {
             "Use HTTPS, or HTTP only for a trusted local Home Assistant address."
         }
