@@ -27,9 +27,7 @@ optionally set Muse Phone as the Home app (reversible).
   `app/src/main/res/drawable-nodpi/muse_character.png`). The upstream
   character's redistribution rights were never established, so it is not
   reused.
-- **Talk controls:** hold-the-character on screen is the main control, plus
-  a large on-screen **HOLD TO TALK** pill button (orange, bottom centre)
-  that shows LISTENING / THINKING / SPEAKING states. Layout is portrait
+- **Talk controls:** hold the character or the orange **HOLD TO TALK** button to record; release to send. The button also supports TalkBack: double-tap to start recording, then double-tap again to send. It shows LISTENING / THINKING / SPEAKING states. Layout is portrait
   1080×2400; the hint moved above the button and the conversation scroll
   clears it.
 - **Rabbit r1 hardware removed:** `SideButtonService` + `SideButtonGesture`
@@ -61,8 +59,7 @@ See [verification status and limitations](docs/development.md#verification-statu
 first launch / TTS on HyperOS, and the 1080×2400 layout have not been
 exercised on a physical phone. Clean build + APK signature + 29/29 JVM
 unit tests pass (see `../SETUP.md`).
-The instrumentation tests in `app/src/androidTest` still cover the removed
-side-button service and were not ported; they are not part of this build.
+The obsolete Rabbit side-button instrumentation suite has been removed. The current build runs the JVM unit tests; physical-device touch, microphone, BLE pairing, and HyperOS behavior still require verification on the Redmi Note 11.
 
 ## For contributors
 
