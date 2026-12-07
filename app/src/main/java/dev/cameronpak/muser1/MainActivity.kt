@@ -243,7 +243,7 @@ class MainActivity : Activity() {
                 }
                 val search = android.widget.EditText(this).apply {
                     hint = "Search devices and automations"
-                    singleLine = true
+                    isSingleLine = true
                     setPadding(18, 8, 18, 8)
                 }
                 val list = android.widget.LinearLayout(this).apply {
