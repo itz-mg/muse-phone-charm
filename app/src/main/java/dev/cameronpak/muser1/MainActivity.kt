@@ -169,7 +169,7 @@ class MainActivity : Activity() {
                     val host = parsed.host?.lowercase().orEmpty()
                     val isPrivateHost = host == "localhost" || host.endsWith(".local") ||
                         host.startsWith("10.") || host.startsWith("192.168.") ||
-                        (host.startsWith("172.") && host.split(".").getOrNull(1)?.toIntOrNull() in 16..31)
+                        (host.startsWith("172.") && host.split(".").getOrNull(1)?.toIntOrNull()?.let { it in 16..31 } == true)
                     if (scheme != "https" && !(scheme == "http" && isPrivateHost)) {
                         android.widget.Toast.makeText(this, "Use HTTPS, or HTTP only for a trusted local Home Assistant address.", android.widget.Toast.LENGTH_LONG).show()
                         return@setPositiveButton
