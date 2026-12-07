@@ -362,17 +362,18 @@ class MainActivity : Activity() {
         if (recording || controls?.isShowing == true || clearDialog?.isShowing == true) return
         resetIdleTimer()
         val paired = store.credentials() != null
+        val menuItems = mutableListOf(
+            if (paired) "Reconnect to Muse" else "Pair with Muse",
+            "Android settings",
+            "Return to idle",
+            "Show conversation",
+            "Exit to launcher",
+            if (homeAssistant.isSignedIn) "Choose Home Assistant controls" else "Connect Home Assistant"
+        )
+        if (homeAssistant.isSignedIn) menuItems.add("Disconnect Home Assistant")
         controls = AlertDialog.Builder(this)
             .setTitle("Device controls")
-            .setItems(arrayOf(
-                if (paired) "Reconnect to Muse" else "Pair with Muse",
-                "Android settings",
-                "Return to idle",
-                "Show conversation",
-                "Exit to launcher",
-                if (homeAssistant.isSignedIn) "Choose Home Assistant controls" else "Connect Home Assistant",
-                if (homeAssistant.isSignedIn) "Disconnect Home Assistant" else " "
-            )) { _, item ->
+            .setItems(menuItems.toTypedArray()) { _, item ->
                 when (item) {
                     0 -> if (paired) { disconnect(); connect() } else startPairing()
                     1 -> startActivity(Intent(Settings.ACTION_SETTINGS))
