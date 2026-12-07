@@ -512,7 +512,7 @@ class MainActivity : Activity() {
             1 -> {
                 if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
                     updateStatus("READY")
-                    screen.showNotice("Microphone enabled.\\n\\nHold the orange button or Muse character to start talking.")
+                    screen.showNotice("Microphone enabled.\n\nHold the orange button or Muse character to start talking.")
                 } else {
                     updateStatus("MICROPHONE PERMISSION DENIED")
                     screen.showNotice("Microphone access is required for voice notes. Enable it in Android app permissions, then try again.")
