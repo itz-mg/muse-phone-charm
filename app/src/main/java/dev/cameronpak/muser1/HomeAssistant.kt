@@ -19,7 +19,7 @@ class HomeAssistant(context: Context) {
     private val preferences: SharedPreferences =
         context.getSharedPreferences("home_assistant", Context.MODE_PRIVATE)
     private val client = OkHttpClient.Builder()
-        .callTimeout(java.time.Duration.ofSeconds(12))
+        .callTimeout(12, java.util.concurrent.TimeUnit.SECONDS)
         .build()
 
     var url: String?
