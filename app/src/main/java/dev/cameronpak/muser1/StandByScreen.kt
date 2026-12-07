@@ -22,7 +22,6 @@ class StandByScreen(
     private val homeAssistant: HomeAssistant,
     private val onExitStandby: () -> Unit,
     private val onHaSignIn: () -> Unit,
-    private val onHaSignOut: () -> Unit,
     private val onControlEntity: (String, Boolean?) -> Unit,
     private val onManageEntities: () -> Unit
 ) : FrameLayout(context) {
