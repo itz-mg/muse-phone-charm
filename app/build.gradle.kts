@@ -11,6 +11,9 @@ android {
         versionName = "0.2.0-phone"
         testInstrumentationRunner = "dev.cameronpak.muser1.DeviceChecks"
     }
+    // Built with a JDK 21-25 toolchain (Java 25 supported). The bytecode
+    // target stays at 17 for Android compatibility; the Kotlin jvmTarget is
+    // capped at 23 because D8 rejects class files newer than Major 67.
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
