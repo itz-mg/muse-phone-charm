@@ -335,6 +335,20 @@ class StandByScreen(
                 }
             }
             card.addView(control)
+            if (entity.domain == "automation") {
+                val runButton = TextView(context).apply {
+                    text = "RUN"
+                    textSize = 10f
+                    letterSpacing = .08f
+                    setTextColor(orange)
+                    gravity = Gravity.CENTER
+                    setPadding(dp(11), dp(8), dp(11), dp(8))
+                    background = glassBackground(0.25f, 14f)
+                    isEnabled = !pendingEntities.contains(entity.id)
+                    setOnClickListener { runEntity(entity) }
+                }
+                card.addView(runButton)
+            }
             card.setOnClickListener {
                 if (!pendingEntities.contains(entity.id) && entity.state != "unavailable") {
                     pendingEntities.add(entity.id)
