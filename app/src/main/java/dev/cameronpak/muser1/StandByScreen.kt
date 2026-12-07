@@ -349,13 +349,6 @@ class StandByScreen(
                 }
                 card.addView(runButton)
             }
-            card.setOnClickListener {
-                if (!pendingEntities.contains(entity.id) && entity.state != "unavailable") {
-                    pendingEntities.add(entity.id)
-                    onControlEntity(entity.id, !entity.desiredOn)
-                    updateHaUIAfterCommandPending()
-                }
-            }
         } else {
             val runButton = TextView(context).apply {
                 text = if (pendingEntities.contains(entity.id)) "…" else "RUN"
