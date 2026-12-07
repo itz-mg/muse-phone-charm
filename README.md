@@ -28,6 +28,7 @@ Follow [Build and verify](docs/development.md) to build and install the APK, sec
   keylayout, and `SideButtonGestureTest` are deleted. No LineageOS install,
   no power-button replacement, no keylayout — the power button works
   normally. Recordings auto-submit when the 20-second limit is reached.
+- **Home Assistant:** connect with a Home Assistant long-lived access token, search and select the devices, scenes, scripts, buttons and automations to show on the StandBy dashboard. Switches display the last confirmed Home Assistant state and refresh every 2.5 seconds; commands use explicit on/off services and then fetch the real state again. Automations have separate enable/disable and Run actions. The dashboard uses translucent glass-style cards and keeps the last confirmed view visible during a temporary connection loss.
 - **HOME is optional and reversible:** device controls now offer
   **Exit to launcher**, which opens the Home-app chooser; the app never
   traps the user in Muse.
