@@ -267,6 +267,9 @@ class StandByScreen(
 
     fun commandFinished(entityId: String, succeeded: Boolean) {
         pendingEntities.remove(entityId)
+        // Re-enable controls using the last confirmed state before starting
+        // another read. A failed refresh must never leave a control stuck.
+        renderEntities(knownEntities.filter { it.id in homeAssistant.selectedEntityIds })
         if (!succeeded) {
             infoText.text = "Couldn't control that device. Check Home Assistant permissions."
             infoText.visibility = View.VISIBLE
