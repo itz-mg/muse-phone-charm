@@ -212,6 +212,7 @@ class StandByScreen(
                     onSuccess = { entities ->
                         knownEntities = entities
                         val selected = homeAssistant.selectedEntityIds
+                        val availableIds = entities.mapTo(mutableSetOf()) { it.id }
                         val visible = entities.filter { it.id in selected }
                         renderEntities(visible)
                         if (selected.isEmpty()) {
