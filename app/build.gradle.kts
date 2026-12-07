@@ -9,7 +9,6 @@ android {
         targetSdk = 34
         versionCode = 2
         versionName = "0.2.0-phone"
-        testInstrumentationRunner = "dev.cameronpak.muser1.DeviceChecks"
     }
     // Built with a JDK 21-25 toolchain (Java 25 supported). The bytecode
     // target stays at 17 for Android compatibility; the Kotlin jvmTarget is
