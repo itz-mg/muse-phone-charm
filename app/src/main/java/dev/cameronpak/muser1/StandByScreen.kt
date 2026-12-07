@@ -1,10 +1,14 @@
 package dev.cameronpak.muser1
 
 import android.content.Context
-import android.content.res.ColorStateList
+import android.animation.ValueAnimator
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.view.animation.DecelerateInterpolator
 import android.os.Handler
 import android.os.Looper
 import android.text.format.DateFormat
@@ -316,22 +320,15 @@ class StandByScreen(
         card.addView(labels)
 
         if (entity.hasSwitch) {
-            val control = Switch(context).apply {
-                isChecked = entity.desiredOn
-                isEnabled = !pendingEntities.contains(entity.id) && entity.state != "unavailable"
-                thumbTintList = ColorStateList(
-                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                    intArrayOf(orange, Color.rgb(174, 178, 184))
-                )
-                trackTintList = ColorStateList(
-                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                    intArrayOf(Color.argb(130, 255, 159, 67), Color.argb(90, 160, 164, 170))
-                )
-                setOnCheckedChangeListener { _, checked ->
-                    if (pendingEntities.add(entity.id)) {
-                        onControlEntity(entity.id, checked)
-                        updateHaUIAfterCommandPending()
-                    }
+            val control = GlassToggle(
+                context,
+                entity.desiredOn,
+                !pendingEntities.contains(entity.id) && entity.state !in setOf("unavailable", "unknown"),
+                entity.name
+            ) { checked ->
+                if (pendingEntities.add(entity.id)) {
+                    onControlEntity(entity.id, checked)
+                    updateHaUIAfterCommandPending()
                 }
             }
             card.addView(control)
@@ -378,6 +375,68 @@ class StandByScreen(
         // A short immediate refresh keeps the rest of the dashboard current;
         // the command completion triggers another authoritative read.
         postDelayed({ updateHaUI() }, 350)
+    }
+
+    /** A compact iOS-inspired toggle drawn natively for the glass dashboard. */
+    private inner class GlassToggle(
+        context: Context,
+        initialState: Boolean,
+        enabled: Boolean,
+        entityName: String,
+        private val onChanged: (Boolean) -> Unit
+    ) : View(context) {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private var checked = initialState
+        private var progress = if (initialState) 1f else 0f
+        private val track = RectF()
+
+        init {
+            isEnabled = enabled
+            alpha = if (enabled) 1f else .48f
+            isClickable = true
+            isFocusable = true
+            contentDescription = "$entityName, ${if (initialState) "on" else "off"}. Double-tap to change."
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            layoutParams = LinearLayout.LayoutParams(dp(54), dp(32))
+            setOnClickListener {
+                if (!isEnabled) return@setOnClickListener
+                checked = !checked
+                contentDescription = "$entityName, ${if (checked) "on" else "off"}"
+                ValueAnimator.ofFloat(progress, if (checked) 1f else 0f).apply {
+                    duration = 190
+                    interpolator = DecelerateInterpolator()
+                    addUpdateListener {
+                        progress = it.animatedValue as Float
+                        invalidate()
+                    }
+                    start()
+                }
+                onChanged(checked)
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val h = height.toFloat()
+            val w = width.toFloat()
+            val inset = dp(1).toFloat()
+            track.set(inset, inset, w - inset, h - inset)
+            paint.color = if (checked) Color.argb(235, 255, 159, 67) else Color.argb(150, 116, 121, 130)
+            canvas.drawRoundRect(track, h / 2f, h / 2f, paint)
+            paint.color = Color.argb(65, 255, 255, 255)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = dp(1).toFloat()
+            canvas.drawRoundRect(track, h / 2f, h / 2f, paint)
+            paint.style = Paint.Style.FILL
+            val radius = h * .36f
+            val left = h / 2f
+            val right = w - h / 2f
+            val cx = left + (right - left) * progress
+            paint.color = Color.rgb(250, 250, 249)
+            paint.setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.argb(90, 0, 0, 0))
+            canvas.drawCircle(cx, h / 2f, radius, paint)
+            paint.clearShadowLayer()
+        }
     }
 
     private fun glassBackground(opacity: Float, radiusDp: Float): GradientDrawable {
