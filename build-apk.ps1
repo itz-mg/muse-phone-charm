@@ -160,7 +160,9 @@ if (-not (Test-Path $platformDir)) {
 # Backslashes must be escaped per Java properties format.
 $localProps = Join-Path $ProjectRoot "local.properties"
 if (-not (Test-Path $localProps)) {
-    "sdk.dir=$($SdkDir -replace '\\','\\')" | Set-Content -Path $localProps -Encoding ASCII
+    # Forward slashes avoid Java-properties backslash escaping on Windows.
+    $sdkPath = $SdkDir -replace '\\', '/'
+    "sdk.dir=$sdkPath" | Set-Content -Path $localProps -Encoding ASCII
     Write-Host "Created local.properties"
 }
 
