@@ -136,7 +136,7 @@ class HomeAssistant(context: Context) {
             "scene" -> "scene/turn_on"
             "automation" -> if (desiredOn == null) "automation/trigger" else if (desiredOn) "automation/turn_on" else "automation/turn_off"
             "script" -> "script/turn_on"
-            "button" -> "button/press"
+            "button", "input_button" -> "$domain/press"
             "cover" -> if (desiredOn == true) "cover/open_cover" else "cover/close_cover"
             "lock" -> if (desiredOn == true) "lock/unlock" else "lock/lock"
             "media_player" -> if (desiredOn == true) "media_player/media_play" else "media_player/media_pause"
@@ -177,7 +177,7 @@ data class HomeAssistantEntity(
     val isSelectable: Boolean
         get() = domain in setOf(
             "light", "switch", "fan", "cover", "climate", "media_player", "lock",
-            "input_boolean", "script", "automation", "scene", "button", "vacuum",
+            "input_boolean", "script", "automation", "scene", "button", "input_button", "vacuum",
             "humidifier", "siren", "water_heater", "remote"
         )
 
@@ -200,8 +200,8 @@ data class HomeAssistantEntity(
 
     val displayState: String
         get() = when (state) {
-            "on" -> "On"
-            "off" -> "Off"
+            "on" -> if (domain == "automation") "Enabled" else "On"
+            "off" -> if (domain == "automation") "Disabled" else "Off"
             "unknown" -> "Unknown"
             "unavailable" -> "Unavailable"
             else -> state.replace('_', ' ').replaceFirstChar { it.uppercase() }
@@ -219,6 +219,7 @@ data class HomeAssistantEntity(
             "input_boolean" -> "◉"
             "script" -> "⌘"
             "automation" -> "↗"
+            "input_button" -> "●"
             "scene" -> "◈"
             "button" -> "●"
             "vacuum" -> "⌁"
