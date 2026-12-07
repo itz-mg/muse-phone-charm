@@ -3,18 +3,19 @@ package dev.cameronpak.muser1
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
 import android.text.format.DateFormat
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
-import java.util.Calendar
+import android.view.animation.AnimationUtils
+import android.widget.*
 
 /**
- * StandBy mode screen - looks like Apple's iPhone StandBy mode.
- * Shows a clock and Home Assistant controls.
+ * StandBy mode screen - Apple iPhone StandBy style.
+ * Modern clock + interactive Home Assistant control cards.
  */
 class StandByScreen(
     context: Context,
@@ -30,7 +31,8 @@ class StandByScreen(
     private val cream = Color.rgb(242, 233, 221)
     private val muted = Color.rgb(120, 115, 105)
     private val orange = Color.rgb(255, 139, 66)
-    private val accent = Color.rgb(255, 139, 66)
+    private val cardBg = Color.rgb(18, 18, 18)
+    private val cardHover = Color.rgb(28, 28, 28)
 
     private val clockText = TextView(context).apply {
         textSize = 72f
@@ -74,11 +76,19 @@ class StandByScreen(
         setOnClickListener { onHaSignIn() }
     }
 
-    private val clockContainer = LinearLayout(context).apply {
+    private val clockWrapper = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
         addView(clockText)
         addView(dateText)
+    }
+
+    private val haWrapper = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(haTitle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        addView(haScrollView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        addView(signInPrompt, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
     }
 
     private val mainLayout = LinearLayout(context).apply {
@@ -86,27 +96,12 @@ class StandByScreen(
         gravity = Gravity.CENTER
     }
 
-    private val clockWrapper = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER
-        weightSum = 1f
-        addView(clockContainer, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-    }
-
-    private val haWrapper = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER_VERTICAL
-        weightSum = 1f
-        addView(haTitle, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        addView(haScrollView, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        addView(signInPrompt, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-    }
-
+    private var clockHandler: Handler? = null
     private var clockRunnable: Runnable? = null
 
     init {
         setBackgroundColor(background)
-        contentDescription = "StandBy mode. Tap to return to Muse."
+        contentDescription = "StandBy mode. Tap anywhere to return to Muse."
 
         setOnClickListener { onExitStandby() }
 
@@ -125,8 +120,6 @@ class StandByScreen(
         val minute = cal.get(Calendar.MINUTE)
         val amPm = if (cal.get(Calendar.AM_PM) == Calendar.AM) "AM" else "PM"
         val displayHour = if (hour == 0) 12 else hour
-        clockText.text = String.format("%d:%02d", displayHour, minute)
-        // Add AM/PM indicator
         clockText.text = String.format("%d:%02d %s", displayHour, minute, amPm)
 
         val dayOfWeek = DateFormat.format("EEEE", cal).toString()
@@ -136,6 +129,7 @@ class StandByScreen(
     }
 
     private fun startClock() {
+        clockHandler = Handler(Looper.getMainLooper())
         clockRunnable = object : Runnable {
             override fun run() {
                 updateClock()
@@ -145,7 +139,12 @@ class StandByScreen(
         post(clockRunnable)
     }
 
+    fun stopClock() {
+        clockRunnable?.let { removeCallbacks(it) }
+    }
+
     fun updateHaUI() {
+        post {
         haContainer.removeAllViews()
         if (homeAssistant.isSignedIn) {
             signInPrompt.visibility = View.GONE
@@ -156,37 +155,8 @@ class StandByScreen(
                 post {
                     haContainer.removeAllViews()
                     entities.take(8).forEach { entity ->
-                        val row = LinearLayout(context).apply {
-                            orientation = LinearLayout.HORIZONTAL
-                            gravity = Gravity.CENTER_VERTICAL
-                            setPadding(16, 12, 16, 12)
-                            setOnClickListener {
-                                if (entity.isOn) onToggleEntity(entity.id)
-                                else onToggleEntity(entity.id)
-                            }
-                        }
-                        val icon = TextView(context).apply {
-                            text = entity.icon
-                            textSize = 20f
-                            setPadding(0, 0, 12, 0)
-                        }
-                        val name = TextView(context).apply {
-                            text = entity.name
-                            textSize = 14f
-                            setTextColor(cream)
-                            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-                            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                        }
-                        val state = TextView(context).apply {
-                            text = if (entity.isOn) "On" else "Off"
-                            textSize = 12f
-                            setTextColor(if (entity.isOn) orange else muted)
-                            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                        }
-                        row.addView(icon)
-                        row.addView(name)
-                        row.addView(state)
-                        haContainer.addView(row)
+                        val card = createEntityCard(entity)
+                        haContainer.addView(card)
                     }
                 }
             }
@@ -199,30 +169,12 @@ class StandByScreen(
                             textSize = 14f
                             setTextColor(muted)
                             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                            setPadding(16, 16, 16, 8)
+                            setPadding(dp(16), dp(16), dp(16), dp(8))
                         }
                         haContainer.addView(sceneTitle)
                         scenes.take(4).forEach { scene ->
-                            val row = LinearLayout(context).apply {
-                                orientation = LinearLayout.HORIZONTAL
-                                gravity = Gravity.CENTER_VERTICAL
-                                setPadding(16, 12, 16, 12)
-                                setOnClickListener { onTriggerScene(scene.id) }
-                            }
-                            val icon = TextView(context).apply {
-                                text = "🎬"
-                                textSize = 20f
-                                setPadding(0, 0, 12, 0)
-                            }
-                            val name = TextView(context).apply {
-                                text = scene.name
-                                textSize = 14f
-                                setTextColor(cream)
-                                typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-                            }
-                            row.addView(icon)
-                            row.addView(name)
-                            haContainer.addView(row)
+                            val card = createSceneCard(scene)
+                            haContainer.addView(card)
                         }
                     }
                 }
@@ -232,10 +184,143 @@ class StandByScreen(
             haScrollView.visibility = View.GONE
             signInPrompt.visibility = View.VISIBLE
         }
+        }
     }
 
-    fun stopClock() {
-        clockRunnable?.let { removeCallbacks(it) }
+    private fun createEntityCard(entity: HomeAssistantEntity): View {
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = roundedBg(cardBg, dp(12).toFloat())
+            elevation = dp(4).toFloat()
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(dp(12), dp(8), dp(12), dp(8))
+            }
+        }
+
+        val icon = TextView(context).apply {
+            text = entity.icon
+            textSize = 24f
+            setPadding(0, 0, dp(12), 0)
+        }
+        card.addView(icon)
+
+        val name = TextView(context).apply {
+            text = entity.name
+            textSize = 14f
+            setTextColor(cream)
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        card.addView(name)
+
+        val state = TextView(context).apply {
+            text = if (entity.isOn) "On" else "Off"
+            textSize = 12f
+            setTextColor(if (entity.isOn) orange else muted)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            setPadding(dp(12), 0, 0, 0)
+        }
+        card.addView(state)
+
+        // Click listener - toggle entity
+        card.setOnClickListener {
+            animatePress(card)
+            onToggleEntity(entity.id)
+        }
+
+        // Long press for additional actions
+        card.setOnLongClickListener {
+            animatePress(card)
+            onToggleEntity(entity.id)
+            true
+        }
+
+        return card
+    }
+
+    private fun createSceneCard(scene: HomeAssistantEntity): View {
+        val card = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = roundedBg(cardBg, dp(12).toFloat())
+            elevation = dp(4).toFloat()
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(dp(12), dp(8), dp(12), dp(8))
+            }
+        }
+
+        val icon = TextView(context).apply {
+            text = "🎬"
+            textSize = 24f
+            setPadding(0, 0, dp(12), 0)
+        }
+        card.addView(icon)
+
+        val name = TextView(context).apply {
+            text = scene.name
+            textSize = 14f
+            setTextColor(cream)
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        card.addView(name)
+
+        val trigger = TextView(context).apply {
+            text = "Play"
+            textSize = 12f
+            setTextColor(orange)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            setPadding(dp(12), 0, 0, 0)
+        }
+        card.addView(trigger)
+
+        card.setOnClickListener {
+            animatePress(card)
+            onTriggerScene(scene.id)
+        }
+
+        return card
+    }
+
+    private fun animatePress(view: View) {
+        view.animate()
+            .scaleX(0.95f)
+            .scaleY(0.95f)
+            .setDuration(80)
+            .withEndAction {
+                view.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(80)
+                    .start()
+            }
+            .start()
+    }
+
+    private fun roundedBg(color: Int, radius: Float): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = radius
+        }
+    }
+
+    private fun dp(value: Int): Int {
+        return TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            value.toFloat(),
+            resources.displayMetrics
+        ).toInt()
     }
 
     override fun onDetachedFromWindow() {
