@@ -71,7 +71,11 @@ class HomeAssistant(context: Context) {
             callback(Result.failure(IllegalStateException("Sign in to Home Assistant first")))
             return
         }
-        client.newCall(request("/api/")).enqueue(object : Callback {
+        val call = try { client.newCall(request("/api/")) } catch (error: Exception) {
+            callback(Result.failure(error))
+            return
+        }
+        call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) = callback(Result.failure(e))
             override fun onResponse(call: Call, response: Response) {
                 response.use {
@@ -88,7 +92,11 @@ class HomeAssistant(context: Context) {
             callback(Result.failure(IllegalStateException("Not signed in to Home Assistant")))
             return
         }
-        client.newCall(request("/api/states")).enqueue(object : Callback {
+        val call = try { client.newCall(request("/api/states")) } catch (error: Exception) {
+            callback(Result.failure(error))
+            return
+        }
+        call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) = callback(Result.failure(e))
             override fun onResponse(call: Call, response: Response) {
                 response.use {
@@ -142,7 +150,11 @@ class HomeAssistant(context: Context) {
             }
         }
         val body = JSONObject().put("entity_id", entityId).toString()
-        client.newCall(request("/api/services/$service", "POST", body)).enqueue(object : Callback {
+        val call = try { client.newCall(request("/api/services/$service", "POST", body)) } catch (error: Exception) {
+            callback(Result.failure(error))
+            return
+        }
+        call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) = callback(Result.failure(e))
             override fun onResponse(call: Call, response: Response) {
                 response.use {
