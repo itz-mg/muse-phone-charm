@@ -167,7 +167,7 @@ class MainActivity : Activity() {
                     val parsed = android.net.Uri.parse(url)
                     val scheme = parsed.scheme?.lowercase()
                     val host = parsed.host?.lowercase().orEmpty()
-                    val isPrivateHost = host == "localhost" || host.endsWith(".local") ||
+                    val isPrivateHost = host == "localhost" || host == "127.0.0.1" || host.startsWith("127.") || host.endsWith(".local") ||
                         host.startsWith("10.") || host.startsWith("192.168.") ||
                         (host.startsWith("172.") && host.split(".").getOrNull(1)?.toIntOrNull()?.let { it in 16..31 } == true)
                     if (scheme != "https" && !(scheme == "http" && isPrivateHost)) {
@@ -235,7 +235,8 @@ class MainActivity : Activity() {
                     return@runOnUiThread
                 }
 
-                val selected = homeAssistant.selectedEntityIds.toMutableSet()
+                val availableIds = entities.mapTo(mutableSetOf()) { it.id }
+                val selected = homeAssistant.selectedEntityIds.intersect(availableIds).toMutableSet()
                 val root = android.widget.LinearLayout(this).apply {
                     orientation = android.widget.LinearLayout.VERTICAL
                     setPadding(24, 8, 24, 8)
