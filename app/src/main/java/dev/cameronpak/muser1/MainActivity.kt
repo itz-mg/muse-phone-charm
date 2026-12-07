@@ -17,6 +17,8 @@ import android.provider.Settings
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.os.Handler
+import android.os.Looper
 import android.view.WindowManager
 import android.widget.TextView
 import dev.cameronpak.muser1.pairing.PairingServer
@@ -64,15 +66,23 @@ class MainActivity : Activity() {
     private lateinit var screen: MuseScreen
     private lateinit var status: TextView
     private lateinit var message: TextView
+    private lateinit var homeAssistant: HomeAssistant
+    private var standByScreen: StandByScreen? = null
+    private var inStandbyMode = false
+    private val idleHandler = Handler(Looper.getMainLooper())
+    private val idleRunnable = Runnable { enterStandbyMode() }
+    private val idleTimeoutMs = 30_000L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         volumeControlStream = AudioManager.STREAM_MUSIC
+        homeAssistant = HomeAssistant(this)
         screen = MuseScreen(this, ::beginRecording, ::finishRecording, ::showControls, ::confirmClearHistory)
         status = screen.status
         message = screen.message
         setContentView(screen)
         enterFullscreen()
+        resetIdleTimer()
         speech = SpeechOutput(this) { state ->
             if (recording || sending) return@SpeechOutput
             updateStatus(state)
@@ -97,6 +107,93 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun resetIdleTimer() {
+        idleHandler.removeCallbacks(idleRunnable)
+        if (!inStandbyMode) {
+            idleHandler.postDelayed(idleRunnable, idleTimeoutMs)
+        }
+    }
+
+    private fun enterStandbyMode() {
+        if (inStandbyMode) return
+        inStandbyMode = true
+        standByScreen = StandByScreen(
+            this,
+            homeAssistant,
+            ::exitStandbyMode,
+            ::showHaSignInDialog,
+            ::signOutHa,
+            ::toggleHaEntity,
+            ::triggerHaScene
+        )
+        setContentView(standByScreen)
+        standByScreen?.updateHaUI()
+        enterFullscreen()
+    }
+
+    private fun exitStandbyMode() {
+        if (!inStandbyMode) return
+        inStandbyMode = false
+        standByScreen?.stopClock()
+        standByScreen = null
+        setContentView(screen)
+        enterFullscreen()
+        resetIdleTimer()
+    }
+
+    private fun showHaSignInDialog() {
+        val dialogView = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(48, 32, 48, 32)
+        }
+        val urlInput = android.widget.EditText(this).apply {
+            hint = "Home Assistant URL (e.g., http://192.168.1.100:8123)"
+            setText(homeAssistant.url ?: "")
+        }
+        val tokenInput = android.widget.EditText(this).apply {
+            hint = "Long-lived access token"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setText(homeAssistant.token ?: "")
+        }
+        dialogView.addView(urlInput)
+        dialogView.addView(tokenInput)
+
+        AlertDialog.Builder(this)
+            .setTitle("Sign in to Home Assistant")
+            .setView(dialogView)
+            .setPositiveButton("Sign In") { _, _ ->
+                val url = urlInput.text.toString().trim()
+                val token = tokenInput.text.toString().trim()
+                if (url.isNotEmpty() && token.isNotEmpty()) {
+                    homeAssistant.signIn(url, token)
+                    standByScreen?.updateHaUI()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun signInHa() {
+        showHaSignInDialog()
+    }
+
+    private fun signOutHa() {
+        homeAssistant.signOut()
+        standByScreen?.updateHaUI()
+    }
+
+    private fun toggleHaEntity(entityId: String) {
+        homeAssistant.toggleEntity(entityId) {
+            standByScreen?.updateHaUI()
+        }
+    }
+
+    private fun triggerHaScene(sceneId: String) {
+        homeAssistant.triggerScene(sceneId) {
+            standByScreen?.updateHaUI()
+        }
+    }
+
     private fun enterFullscreen() {
         if (Build.VERSION.SDK_INT >= 30) {
             window.insetsController?.apply {
@@ -114,6 +211,11 @@ class MainActivity : Activity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) enterFullscreen()
+    }
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean {
+        resetIdleTimer()
+        return super.dispatchTouchEvent(ev)
     }
 
     private fun updateStatus(value: String) {
@@ -146,17 +248,19 @@ class MainActivity : Activity() {
 
     private fun showControls() {
         if (recording || controls?.isShowing == true || clearDialog?.isShowing == true) return
+        resetIdleTimer()
         val paired = store.credentials() != null
         controls = AlertDialog.Builder(this)
             .setTitle("Device controls")
             .setItems(arrayOf(if (paired) "Reconnect to Muse" else "Pair with Muse", "Android settings",
-                "Return to idle", "Show conversation", "Exit to launcher")) { _, item ->
+                "Return to idle", "Show conversation", "Exit to launcher", "Home Assistant controls")) { _, item ->
                 when (item) {
                     0 -> if (paired) { disconnect(); connect() } else startPairing()
                     1 -> startActivity(Intent(Settings.ACTION_SETTINGS))
                     2 -> screen.showIdle()
                     3 -> if (hasConversation) renderConversation()
                     4 -> openHomeSettings()
+                    5 -> signInHa()
                 }
             }
             .setNegativeButton("Back to Muse", null)
@@ -206,6 +310,7 @@ class MainActivity : Activity() {
         sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
             sensors.registerListener(shakeListener, it, SensorManager.SENSOR_DELAY_UI)
         }
+        resetIdleTimer()
         try {
             store.importPendingToken()
             if (store.credentials() == null) {
@@ -398,7 +503,7 @@ class MainActivity : Activity() {
         scope.coroutineContext.cancelChildren()
         super.onStop()
     }
-    override fun onDestroy() { speech.close(); scope.cancel(); super.onDestroy() }
+    override fun onDestroy() { idleHandler.removeCallbacks(idleRunnable); speech.close(); scope.cancel(); super.onDestroy() }
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
         if (code == 2 && results.all { it == PackageManager.PERMISSION_GRANTED }) startPairing()

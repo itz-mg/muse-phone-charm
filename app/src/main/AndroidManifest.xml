@@ -19,7 +19,7 @@
         android:theme="@style/Theme.Muse">
         <!-- Phone port: no Rabbit r1 side-button service. Talking is done by
              holding the character (or the Hold to talk button) on screen. -->
-        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:screenOrientation="portrait">
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:screenOrientation="landscape">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
