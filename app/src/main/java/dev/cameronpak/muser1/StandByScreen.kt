@@ -40,6 +40,7 @@ class StandByScreen(
     private var knownEntities: List<HomeAssistantEntity> = emptyList()
     private val pendingEntities = mutableSetOf<String>()
     private val lastDisplayedStates = mutableMapOf<String, Boolean>()
+    private var lastRenderedSignature: List<String> = emptyList()
 
     private val clockText = TextView(context).apply {
         textSize = 76f
@@ -254,10 +255,17 @@ class StandByScreen(
     }
 
     private fun renderEntities(entities: List<HomeAssistantEntity>) {
+        val signature = entities.map {
+            "${it.id}|${it.name}|${it.state}|${pendingEntities.contains(it.id)}"
+        }
+        if (signature == lastRenderedSignature) return
+        val previousScroll = haScrollView.scrollY
+        lastRenderedSignature = signature
         haContainer.removeAllViews()
         entities.forEach { entity ->
             haContainer.addView(createEntityCard(entity))
         }
+        haScrollView.post { haScrollView.scrollTo(0, previousScroll) }
     }
 
     private fun showInfo(value: String) {
