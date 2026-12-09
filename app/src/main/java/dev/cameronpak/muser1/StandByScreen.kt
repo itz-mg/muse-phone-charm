@@ -8,7 +8,12 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.LinearGradient
+import android.graphics.Path
+import android.graphics.Shader
 import android.view.animation.DecelerateInterpolator
+import kotlin.math.cos
+import kotlin.math.sin
 import android.os.Handler
 import android.os.Looper
 import android.text.format.DateFormat
@@ -44,21 +49,7 @@ class StandByScreen(
     private val pendingEntities = mutableSetOf<String>()
     private val lastDisplayedStates = mutableMapOf<String, Boolean>()
     private var lastRenderedSignature: List<String> = emptyList()
-    private var clockAnimator: ValueAnimator? = null
-
-    private val clockText = TextView(context).apply {
-        textSize = 86f
-        setTextColor(cream)
-        typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
-        gravity = Gravity.CENTER
-        includeFontPadding = false
-        letterSpacing = -.075f
-        setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-        paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, dp(112).toFloat(),
-            intArrayOf(Color.rgb(255, 255, 255), Color.rgb(190, 202, 220), Color.rgb(248, 249, 252)),
-            null, android.graphics.Shader.TileMode.CLAMP)
-        setShadowLayer(dp(22).toFloat(), 0f, 0f, Color.argb(100, 205, 222, 255))
-    }
+    private val clockText = LiquidGlassClockView(context)
 
     private val dateText = TextView(context).apply {
         textSize = 17f
@@ -67,16 +58,25 @@ class StandByScreen(
         gravity = Gravity.CENTER
     }
 
-    private val wakeWordButton = quickButton("MIC OFF") { onToggleWakeWord() }
-    private val dimButton = quickButton("DIM") { onDimScreen() }
-    private val alarmButton = quickButton("ALARM") { onAlarmSettings() }
+    private val contextText = TextView(context).apply {
+        textSize = 11f
+        setTextColor(Color.rgb(181, 187, 198))
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        gravity = Gravity.CENTER
+        letterSpacing = .025f
+        alpha = .86f
+    }
+
+    private val wakeWordButton = StandbyIconButton(context, StandbyIcon.MIC, "Wake word microphone off") { onToggleWakeWord() }
+    private val dimButton = StandbyIconButton(context, StandbyIcon.DIM, "Dim screen") { onDimScreen() }
+    private val alarmButton = StandbyIconButton(context, StandbyIcon.ALARM, "Morning alarm settings") { onAlarmSettings() }
 
     private val quickControls = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER
-        addView(wakeWordButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(6) })
-        addView(dimButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(6) })
-        addView(alarmButton, LinearLayout.LayoutParams(0, dp(40), 1f))
+        addView(wakeWordButton, LinearLayout.LayoutParams(dp(52), dp(48)).apply { marginEnd = dp(12) })
+        addView(dimButton, LinearLayout.LayoutParams(dp(52), dp(48)).apply { marginEnd = dp(12) })
+        addView(alarmButton, LinearLayout.LayoutParams(dp(52), dp(48)))
     }
 
     private val clockCaption = TextView(context).apply {
@@ -161,10 +161,13 @@ class StandByScreen(
         ).apply { topMargin = dp(8) })
         addView(dateText, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(8) })
+        ).apply { topMargin = dp(4) })
+        addView(contextText, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) })
         addView(quickControls, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(44)
-        ).apply { topMargin = dp(24) })
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
+        ).apply { topMargin = dp(22) })
     }
 
     private val haWrapper = LinearLayout(context).apply {
@@ -212,50 +215,35 @@ class StandByScreen(
         clockWrapper.setOnClickListener { onExitStandby() }
         addView(mainLayout, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         updateClock()
-        clockAnimator = ValueAnimator.ofFloat(0.96f, 1.0f).apply {
-            duration = 2600L
-            repeatCount = ValueAnimator.INFINITE
-            repeatMode = ValueAnimator.REVERSE
-            addUpdateListener {
-                val value = it.animatedValue as Float
-                clockText.alpha = value
-                clockText.scaleX = 0.998f + (value - 0.96f) * .12f
-                clockText.scaleY = clockText.scaleX
-            }
-            start()
-        }
         handler.postDelayed(clockRunnable, 30_000L)
         updateHaUI()
         handler.postDelayed(refreshRunnable, 2_500L)
     }
 
     fun setWakeWordEnabled(enabled: Boolean) {
-        wakeWordButton.text = if (enabled) "MIC ON · LOCAL" else "MIC OFF"
-        wakeWordButton.setTextColor(if (enabled) Color.rgb(255, 177, 112) else cream)
-    }
-
-    private fun quickButton(label: String, action: () -> Unit) = TextView(context).apply {
-        text = label
-        textSize = 10f
-        letterSpacing = .06f
-        gravity = Gravity.CENTER
-        setTextColor(cream)
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        background = glassBackground(0.22f, 18f)
-        isClickable = true
-        isFocusable = true
-        setOnClickListener {
-            animate().scaleX(.96f).scaleY(.96f).setDuration(80).withEndAction {
-                animate().scaleX(1f).scaleY(1f).setDuration(150).start()
-                action()
-            }.start()
-        }
+        wakeWordButton.setMicrophoneEnabled(enabled)
     }
 
     private fun updateClock() {
         val now = Calendar.getInstance()
-        clockText.text = DateFormat.getTimeFormat(context).format(now.time)
+        clockText.setTime(DateFormat.getTimeFormat(context).format(now.time))
         dateText.text = DateFormat.format("EEEE, MMMM d", now).toString()
+        val greeting = when (now.get(Calendar.HOUR_OF_DAY)) {
+            in 5..11 -> "Good morning"
+            in 12..16 -> "Good afternoon"
+            in 17..21 -> "Good evening"
+            else -> "Rest easy"
+        }
+        val alarmContext = if (MuseAlarm.enabled(context)) {
+            "Alarm set · %02d:%02d".format(MuseAlarm.hour(context), MuseAlarm.minute(context))
+        } else {
+            "Your space is ready"
+        }
+        contextText.text = if (homeAssistant.isSignedIn) {
+            "$greeting  ·  Home connected  ·  $alarmContext"
+        } else {
+            "$greeting  ·  $alarmContext"
+        }
     }
 
     fun updateHaUI() {
@@ -563,13 +551,253 @@ class StandByScreen(
     fun stopClock() {
         handler.removeCallbacks(clockRunnable)
         handler.removeCallbacks(refreshRunnable)
-        clockAnimator?.cancel()
-        clockAnimator = null
+        clockText.stopAnimation()
         requestGeneration++
     }
 
     override fun onDetachedFromWindow() {
         stopClock()
         super.onDetachedFromWindow()
+    }
+}
+
+
+private enum class StandbyIcon { MIC, DIM, ALARM }
+
+/** A compact, accessible glass icon control for the StandBy dock. */
+private class StandbyIconButton(
+    context: Context,
+    private val icon: StandbyIcon,
+    initialDescription: String,
+    private val action: () -> Unit
+) : View(context) {
+    private val density = resources.displayMetrics.density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var micEnabled = false
+
+    init {
+        contentDescription = initialDescription
+        isClickable = true
+        isFocusable = true
+        setOnClickListener {
+            animate().cancel()
+            animate().scaleX(.91f).scaleY(.91f).setDuration(85L).withEndAction {
+                animate().scaleX(1f).scaleY(1f).setDuration(190L)
+                    .setInterpolator(android.view.animation.OvershootInterpolator(1.35f)).start()
+                action()
+            }.start()
+        }
+    }
+
+    fun setMicrophoneEnabled(enabled: Boolean) {
+        micEnabled = enabled
+        contentDescription = if (enabled) "Turn off wake word microphone" else "Turn on wake word microphone"
+        invalidate()
+    }
+
+    private fun dp(value: Float) = value * density
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val rect = RectF(dp(1f), dp(1f), width - dp(1f), height - dp(1f))
+        paint.style = Paint.Style.FILL
+        paint.shader = LinearGradient(rect.left, rect.top, rect.right, rect.bottom,
+            intArrayOf(
+                if (isPressed) Color.argb(100, 255, 255, 255) else Color.argb(66, 255, 255, 255),
+                Color.argb(24, 145, 158, 180),
+                Color.argb(40, 255, 255, 255)
+            ), null, Shader.TileMode.CLAMP)
+        canvas.drawRoundRect(rect, dp(17f), dp(17f), paint)
+        paint.shader = null
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = dp(1f)
+        paint.color = Color.argb(72, 255, 255, 255)
+        canvas.drawRoundRect(rect, dp(17f), dp(17f), paint)
+        paint.style = Paint.Style.FILL
+        paint.color = if (icon == StandbyIcon.MIC && micEnabled) Color.rgb(255, 177, 112)
+            else Color.rgb(238, 241, 247)
+        paint.strokeWidth = dp(1.8f)
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.strokeJoin = Paint.Join.ROUND
+        val cx = width / 2f
+        val cy = height / 2f
+        when (icon) {
+            StandbyIcon.MIC -> {
+                val mic = RectF(cx - dp(4.5f), cy - dp(11f), cx + dp(4.5f), cy + dp(4f))
+                canvas.drawRoundRect(mic, dp(5f), dp(5f), paint)
+                paint.style = Paint.Style.STROKE
+                canvas.drawArc(cx - dp(9f), cy - dp(4f), cx + dp(9f), cy + dp(12f),
+                    0f, 180f, false, paint)
+                canvas.drawLine(cx, cy + dp(12f), cx, cy + dp(16f), paint)
+                canvas.drawLine(cx - dp(5f), cy + dp(16f), cx + dp(5f), cy + dp(16f), paint)
+                if (!micEnabled) {
+                    paint.color = Color.rgb(190, 196, 207)
+                    paint.strokeWidth = dp(2.2f)
+                    canvas.drawLine(cx - dp(12f), cy - dp(13f), cx + dp(12f), cy + dp(13f), paint)
+                }
+            }
+            StandbyIcon.DIM -> {
+                paint.style = Paint.Style.STROKE
+                canvas.drawCircle(cx, cy, dp(6f), paint)
+                for (i in 0 until 8) {
+                    val angle = Math.PI * i / 4.0
+                    val x1 = cx + kotlin.math.cos(angle).toFloat() * dp(10f)
+                    val y1 = cy + kotlin.math.sin(angle).toFloat() * dp(10f)
+                    val x2 = cx + kotlin.math.cos(angle).toFloat() * dp(14f)
+                    val y2 = cy + kotlin.math.sin(angle).toFloat() * dp(14f)
+                    canvas.drawLine(x1, y1, x2, y2, paint)
+                }
+            }
+            StandbyIcon.ALARM -> {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = dp(1.8f)
+                canvas.drawCircle(cx, cy + dp(1f), dp(9f), paint)
+                canvas.drawLine(cx, cy + dp(1f), cx, cy - dp(5f), paint)
+                canvas.drawLine(cx, cy + dp(1f), cx + dp(5f), cy + dp(4f), paint)
+                canvas.drawArc(cx - dp(13f), cy - dp(14f), cx - dp(3f), cy - dp(5f),
+                    205f, 125f, false, paint)
+                canvas.drawArc(cx + dp(3f), cy - dp(14f), cx + dp(13f), cy - dp(5f),
+                    210f, 125f, false, paint)
+                paint.style = Paint.Style.FILL
+                canvas.drawCircle(cx, cy - dp(11f), dp(1.5f), paint)
+            }
+        }
+    }
+}
+
+/**
+ * A real text-rendered glass clock: translucent multi-stop lettering, bright
+ * refractive edge, soft bloom and a slowly travelling specular highlight.
+ */
+private class LiquidGlassClockView(context: Context) : View(context) {
+    private val density = resources.displayMetrics.density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val outline = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val textPath = Path()
+    private var timeText = ""
+    private var sweep = 0f
+    private var breath = 0f
+    private var animator: ValueAnimator? = null
+
+    init {
+        setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+        contentDescription = "Liquid glass clock"
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+    }
+
+    private fun dp(value: Float) = value * density
+    private fun sp(value: Float) = value * resources.displayMetrics.scaledDensity
+
+    fun setTime(value: String) {
+        if (timeText == value) return
+        timeText = value
+        contentDescription = "Current time, $value"
+        invalidate()
+    }
+
+    fun stopAnimation() {
+        animator?.cancel()
+        animator = null
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (animator?.isRunning == true) return
+        animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 7200L
+            repeatCount = ValueAnimator.INFINITE
+            addUpdateListener {
+                val value = it.animatedValue as Float
+                sweep = value
+                breath = (sin(value * Math.PI * 2.0) * .5 + .5).toFloat()
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        stopAnimation()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val desiredHeight = dp(116f).toInt()
+        val measuredWidth = MeasureSpec.getSize(widthMeasureSpec)
+        val measuredHeight = when (MeasureSpec.getMode(heightMeasureSpec)) {
+            MeasureSpec.EXACTLY -> MeasureSpec.getSize(heightMeasureSpec)
+            MeasureSpec.AT_MOST -> minOf(desiredHeight, MeasureSpec.getSize(heightMeasureSpec))
+            else -> desiredHeight
+        }
+        setMeasuredDimension(measuredWidth, measuredHeight)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (timeText.isEmpty()) return
+        val textSize = sp(84f)
+        paint.reset()
+        paint.isAntiAlias = true
+        paint.typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
+        paint.textSize = textSize
+        paint.textAlign = Paint.Align.CENTER
+        paint.letterSpacingCompat = -.055f
+        val metrics = paint.fontMetrics
+        val baseline = height / 2f - (metrics.ascent + metrics.descent) / 2f + dp(1.4f) * (breath - .5f)
+        val centerX = width / 2f
+        val measured = paint.measureText(timeText)
+        val left = centerX - measured / 2f
+        val top = baseline + metrics.ascent
+        val bottom = baseline + metrics.descent
+
+        canvas.save()
+        canvas.translate(0f, dp(1.2f) * (breath - .5f))
+
+        paint.style = Paint.Style.FILL
+        paint.color = Color.WHITE
+        paint.setShadowLayer(dp(19f), 0f, dp(4f), Color.argb(72 + (breath * 28).toInt(), 176, 205, 255))
+        canvas.drawText(timeText, centerX, baseline, paint)
+        paint.clearShadowLayer()
+        paint.shader = LinearGradient(0f, top, 0f, bottom,
+            intArrayOf(
+                Color.argb(252, 255, 255, 255),
+                Color.argb(224, 225, 235, 248),
+                Color.argb(198, 169, 187, 211),
+                Color.argb(246, 250, 252, 255)
+            ), floatArrayOf(0f, .32f, .72f, 1f), Shader.TileMode.CLAMP)
+        canvas.drawText(timeText, centerX, baseline, paint)
+        paint.shader = null
+
+        textPath.rewind()
+        paint.getTextPath(timeText, 0, timeText.length, left, baseline, textPath)
+        outline.reset()
+        outline.isAntiAlias = true
+        outline.style = Paint.Style.STROKE
+        outline.strokeWidth = dp(.75f)
+        outline.color = Color.argb(118, 255, 255, 255)
+        canvas.drawPath(textPath, outline)
+
+        canvas.save()
+        canvas.clipPath(textPath)
+        paint.shader = LinearGradient(
+            left + measured * (sweep - .24f), top,
+            left + measured * (sweep + .10f), bottom,
+            intArrayOf(
+                Color.TRANSPARENT,
+                Color.argb(0, 255, 255, 255),
+                Color.argb(88, 255, 255, 255),
+                Color.argb(18, 220, 236, 255),
+                Color.TRANSPARENT
+            ), floatArrayOf(0f, .28f, .5f, .72f, 1f), Shader.TileMode.CLAMP
+        )
+        paint.style = Paint.Style.FILL
+        canvas.drawRect(left, top, left + measured, bottom, paint)
+        paint.shader = null
+        canvas.restore()
+
+        paint.color = Color.argb(58, 255, 255, 255)
+        paint.style = Paint.Style.FILL
+        canvas.drawText(timeText, centerX, baseline - dp(1.1f), paint)
+        canvas.restore()
     }
 }
