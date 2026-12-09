@@ -605,14 +605,14 @@ internal class MuseScreen(
             image.set(margin, margin, width - margin, height - margin)
             paint.style = Paint.Style.FILL
             paint.alpha = 255
+            val center = width / 2f
+            val radius = width * .42f
+            paint.shader = glow
+            paint.alpha = if (phase == Phase.QUIET) (10 + pulse * 12).toInt() else (28 + pulse * 22).toInt()
+            canvas.drawCircle(center, center, width * .49f, paint)
+            paint.shader = null
+            paint.alpha = 255
             if (compact > 0f) {
-                val center = width / 2f
-                val radius = width * .42f
-                val glowAlpha = if (phase == Phase.QUIET) 18 else (28 + pulse * 22).toInt()
-                paint.shader = glow
-                paint.alpha = glowAlpha
-                canvas.drawCircle(center, center, width / 2f, paint)
-                paint.shader = null
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = dp(1).toFloat()
                 paint.color = orange
@@ -633,6 +633,8 @@ internal class MuseScreen(
             source.set((bw * .19f * compact).toInt(), (bh * .13f * compact).toInt(),
                 (bw * (1 - .19f * compact)).toInt(), (bh * (1 - .25f * compact)).toInt())
             canvas.save()
+            val idleBreath = if (phase == Phase.QUIET) pulse * .006f else 0f
+            canvas.scale(1f + idleBreath, 1f + idleBreath, center, center)
             if (compact > .99f) canvas.clipPath(portraitClip)
             canvas.drawBitmap(bitmap, source, image, paint)
             canvas.restore()
@@ -645,7 +647,7 @@ internal class MuseScreen(
                         dp(2).toFloat(), dp(2).toFloat(), paint)
                 }
             }
-            if (phase != Phase.QUIET && isShown) postInvalidateOnAnimation()
+            if (isShown) postInvalidateDelayed(if (phase == Phase.QUIET) 64L else 16L)
         }
     }
 }
