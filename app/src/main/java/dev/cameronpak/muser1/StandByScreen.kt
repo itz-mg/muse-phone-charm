@@ -64,6 +64,8 @@ class StandByScreen(
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         gravity = Gravity.CENTER
         letterSpacing = .025f
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
         alpha = .86f
     }
 
@@ -247,6 +249,7 @@ class StandByScreen(
     }
 
     fun updateHaUI() {
+        updateClock()
         if (!homeAssistant.isSignedIn) {
             requestGeneration++
             refreshInFlight = false
