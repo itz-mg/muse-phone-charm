@@ -68,15 +68,15 @@ The app requires an active Muse pairing and network connectivity before voice no
 
 ## First-run checklist
 
-1. Install the app and securely provision your Muse SDK token using the project setup instructions. Never commit the token to the repository.
-2. Open Muse Phone and grant microphone access when prompted.
-3. Enable Bluetooth and grant the requested Bluetooth permissions.
-4. In the Muse app on your primary phone, add a gadget and select the identity shown by Muse Phone.
+1. Install the app and open **Device controls → Muse account & connection → Paste or replace SDK token**.
+2. On `gadgets.muse.ai`, open **Account → SDK tokens**, copy your `mgst_…` token, then use **Paste from clipboard** in Muse Phone. The app validates it and stores it encrypted with Android Keystore; it is not written to the APK or logs.
+3. Open **Pair with Muse**. Enable Bluetooth and grant the requested Bluetooth permissions.
+4. In the Muse app on your primary phone, add a gadget and select the `MuseGadget…` identity shown by Muse Phone.
 5. Keep both phones on a network that permits the gadget connection.
 6. Confirm the status changes to **READY**, then hold the on-screen talk control and speak.
 7. Confirm that the reply appears in the conversation and Android text-to-speech reads it aloud.
 
-If pairing or connection fails, use the device controls to reconnect and verify Bluetooth, Wi-Fi, and Android app permissions. HyperOS battery restrictions may also affect background activity; keep the app unrestricted while testing.
+**Connection recovery:** open **Device controls → Muse account & connection**. **Reconnect now** restarts the live connection without deleting pairing credentials. **Repair / re-pair Muse** removes the saved device session but preserves the SDK token and stable gadget identity, then opens a fresh BLE pairing window. **Forget SDK token and pairing** clears both credentials from this phone; it does not delete your Muse account or conversations. If you replace or revoke the SDK token, pair the gadget again with the replacement token. HyperOS battery restrictions may also affect background activity; keep the app unrestricted while testing.
 
 
 ## Home Assistant dashboard
@@ -89,11 +89,11 @@ The dashboard reads current entity states from Home Assistant every 2.5 seconds.
 
 Automations have an enable/disable switch and a separate **RUN** action. Scenes, scripts, and button entities are one-shot **RUN** actions. Locks, covers, media players, climate devices, and vacuums use domain-specific Home Assistant services.
 
-The StandBy dashboard is a glass-style native Android interface with translucent cards, subtle borders, rounded controls, and a Liquid Glass-inspired oversized clock with a slow breathing highlight. Its quick controls include microphone privacy, ultra-dim, and the morning alarm. It does not require a separate Home Assistant app or cloud service; the phone connects directly to the configured Home Assistant URL.
+The StandBy dashboard is a glass-style native Android interface with translucent cards, subtle borders, rounded controls, and a custom-drawn Liquid Glass clock with a moving specular highlight. Its quick controls include microphone privacy, ultra-dim, and the morning alarm. It does not require a separate Home Assistant app or cloud service; the phone connects directly to the configured Home Assistant URL.
 
 ## Ambient interaction, wake word, display dimming and alarm
 
-- The Muse character has a low-amplitude idle breathing animation and ambient glow. Listening, thinking, and speaking each have their own visual state. The conversation layout expands and contracts around the character based on the active interaction.
+- The Muse character has a more expressive idle loop: visible breathing, gentle floating and swaying, an occasional perk-up-and-settle gesture, and orbiting light glints. Listening adds expanding ripples; thinking adds orbiting particles; speaking adds a rotating accent arc and voice bars. The conversation layout expands and contracts around the character based on the active interaction.
 - **Hey Muse** is opt-in. The app uses SpeechRecognizer.createOnDeviceSpeechRecognizer() on Android 12+ and does not use a network recognizer fallback. The persistent foreground notification says that local listening is active and includes a **Turn mic off** action. The on-screen **MIC ACTIVE · LOCAL** control also stops the service and disables the preference.
 - Android must expose an on-device recognition service and have the English (en-US) offline model available. If it does not, the app disables the feature and explains that on-device recognition is unavailable. This is continuous on-device speech recognition with phrase matching, not a dedicated low-power DSP wake-word model; expect higher battery use than a hardware wake-word engine. Test microphone arbitration, screen-off behavior, and HyperOS background restrictions on the actual Redmi Note 11 before relying on it.
 - Only the wake phrase is recognized locally. After “Hey Muse” is detected, the app starts its normal voice-note capture and sends that recording through the existing Muse gadget connection, as the current Muse interaction requires.
