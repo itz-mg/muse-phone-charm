@@ -741,7 +741,7 @@ private class LiquidGlassClockView(context: Context) : View(context) {
         paint.typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
         paint.textSize = textSize
         paint.textAlign = Paint.Align.CENTER
-        paint.letterSpacingCompat = -.055f
+        paint.textScaleX = .985f
         val metrics = paint.fontMetrics
         val baseline = height / 2f - (metrics.ascent + metrics.descent) / 2f + dp(1.4f) * (breath - .5f)
         val centerX = width / 2f
