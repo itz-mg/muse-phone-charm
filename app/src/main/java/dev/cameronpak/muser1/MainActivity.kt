@@ -5,6 +5,10 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import android.app.TimePickerDialog
+import android.media.RingtoneManager
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -72,11 +76,36 @@ class MainActivity : Activity() {
     private val idleHandler = Handler(Looper.getMainLooper())
     private val idleRunnable = Runnable { enterStandbyMode() }
     private val idleTimeoutMs = 30_000L
+    private var ultraDim = false
+    private var originalScreenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+    private val wakePreferences get() = getSharedPreferences("muse_wake", MODE_PRIVATE)
+    private val wakeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) {
+            when (intent?.action) {
+                WakeWordService.ACTION_TRIGGERED -> {
+                    if (foreground === this@MainActivity && !recording && !sending) beginRecording()
+                }
+                WakeWordService.ACTION_UNAVAILABLE -> {
+                    wakePreferences.edit().putBoolean("enabled", false).apply()
+                    standByScreen?.setWakeWordEnabled(false)
+                    android.widget.Toast.makeText(this@MainActivity,
+                        "On-device speech recognition is unavailable. No cloud fallback was used.",
+                        android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         volumeControlStream = AudioManager.STREAM_MUSIC
         homeAssistant = HomeAssistant(this)
+        val wakeFilter = IntentFilter().apply {
+            addAction(WakeWordService.ACTION_TRIGGERED)
+            addAction(WakeWordService.ACTION_UNAVAILABLE)
+        }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(wakeReceiver, wakeFilter, RECEIVER_NOT_EXPORTED)
+        else @Suppress("DEPRECATION") registerReceiver(wakeReceiver, wakeFilter)
         screen = MuseScreen(this, ::beginRecording, ::finishRecording, ::showControls, ::confirmClearHistory)
         status = screen.status
         message = screen.message
@@ -123,8 +152,12 @@ class MainActivity : Activity() {
             ::exitStandbyMode,
             ::showHaSignInDialog,
             ::controlHaEntity,
-            ::showHaEntityPicker
+            ::showHaEntityPicker,
+            ::toggleWakeWord,
+            ::toggleUltraDim,
+            ::showAlarmSettings
         )
+        standByScreen?.setWakeWordEnabled(wakePreferences.getBoolean("enabled", false))
         setContentView(standByScreen)
         standByScreen?.updateHaUI()
         enterFullscreen()
@@ -307,6 +340,103 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun toggleWakeWord() {
+        val currentlyEnabled = wakePreferences.getBoolean("enabled", false)
+        if (currentlyEnabled) {
+            wakePreferences.edit().putBoolean("enabled", false).apply()
+            WakeWordService.stop(this)
+            standByScreen?.setWakeWordEnabled(false)
+            android.widget.Toast.makeText(this, "Microphone privacy enabled · wake word stopped.", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 3)
+            return
+        }
+        wakePreferences.edit().putBoolean("enabled", true).apply()
+        try {
+            WakeWordService.start(this)
+            standByScreen?.setWakeWordEnabled(true)
+            android.widget.Toast.makeText(this, "Hey Muse · on-device listening enabled.", android.widget.Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            wakePreferences.edit().putBoolean("enabled", false).apply()
+            android.widget.Toast.makeText(this, "Couldn't start on-device wake word.", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun toggleUltraDim() {
+        if (ultraDim) { restoreScreenBrightness(); return }
+        originalScreenBrightness = window.attributes.screenBrightness
+        ultraDim = true
+        window.attributes = window.attributes.apply { screenBrightness = 0.01f }
+        android.widget.Toast.makeText(this, "Ultra-dim · tap anywhere to restore brightness.", android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    private fun restoreScreenBrightness() {
+        if (!ultraDim) return
+        ultraDim = false
+        window.attributes = window.attributes.apply { screenBrightness = originalScreenBrightness }
+        originalScreenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+    }
+
+    private fun showAlarmSettings() {
+        val dayNames = arrayOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
+        val dayValues = (Calendar.SUNDAY..Calendar.SATURDAY).toList()
+        val days = MuseAlarm.days(this).toMutableSet()
+        val items = arrayOf(
+            "Time · %02d:%02d".format(MuseAlarm.hour(this), MuseAlarm.minute(this)),
+            "Repeat · " + if (days.isEmpty()) "Once" else dayValues.filter { it in days }.joinToString(", ") { dayNames[it - 1].take(3) },
+            "Alarm sound · choose ringtone",
+            if (MuseAlarm.enabled(this)) "Turn alarm off" else "Enable alarm"
+        )
+        AlertDialog.Builder(this).setTitle("Morning alarm")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> TimePickerDialog(this, { _, hour, minute ->
+                        MuseAlarm.saveTime(this, hour, minute)
+                        showAlarmSettings()
+                    }, MuseAlarm.hour(this), MuseAlarm.minute(this), android.text.format.DateFormat.is24HourFormat(this)).show()
+                    1 -> {
+                        val checked = BooleanArray(7) { dayValues[it] in days }
+                        AlertDialog.Builder(this).setTitle("Repeat on")
+                            .setMultiChoiceItems(dayNames, checked) { _, index, value ->
+                                if (value) days.add(dayValues[index]) else days.remove(dayValues[index])
+                            }
+                            .setPositiveButton("Save") { _, _ ->
+                                MuseAlarm.saveDays(this, days)
+                                showAlarmSettings()
+                            }.setNegativeButton("Cancel", null).show()
+                    }
+                    2 -> {
+                        val pick = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Choose Muse alarm sound")
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+                            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                            MuseAlarm.sound(this@MainActivity)?.let {
+                                putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, android.net.Uri.parse(it))
+                            }
+                        }
+                        startActivityForResult(pick, 44)
+                    }
+                    3 -> {
+                        MuseAlarm.setEnabled(this, !MuseAlarm.enabled(this))
+                        showAlarmSettings()
+                    }
+                }
+            }.setNegativeButton("Done", null).show()
+    }
+
+    @Deprecated("Ringtone picker result")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 44 && resultCode == RESULT_OK) {
+            val uri = data?.getParcelableExtra<android.net.Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            MuseAlarm.saveSound(this, uri?.toString())
+            showAlarmSettings()
+        }
+    }
+
     private fun enterFullscreen() {
         if (Build.VERSION.SDK_INT >= 30) {
             window.insetsController?.apply {
@@ -369,7 +499,10 @@ class MainActivity : Activity() {
             "Return to idle",
             "Show conversation",
             "Exit to launcher",
-            if (homeAssistant.isSignedIn) "Choose Home Assistant controls" else "Connect Home Assistant"
+            if (homeAssistant.isSignedIn) "Choose Home Assistant controls" else "Connect Home Assistant",
+            if (wakePreferences.getBoolean("enabled", false)) "Disable Hey Muse · Privacy" else "Enable Hey Muse · On-device",
+            "Ultra-dim screen",
+            "Morning alarm"
         )
         if (homeAssistant.isSignedIn) menuItems.add("Disconnect Home Assistant")
         controls = AlertDialog.Builder(this)
@@ -383,6 +516,9 @@ class MainActivity : Activity() {
                     4 -> openHomeSettings()
                     5 -> if (homeAssistant.isSignedIn) showHaEntityPicker() else signInHa()
                     6 -> if (homeAssistant.isSignedIn) signOutHa()
+                    7 -> toggleWakeWord()
+                    8 -> toggleUltraDim()
+                    9 -> showAlarmSettings()
                 }
             }
             .setNegativeButton("Back to Muse", null)
@@ -433,6 +569,10 @@ class MainActivity : Activity() {
             sensors.registerListener(shakeListener, it, SensorManager.SENSOR_DELAY_UI)
         }
         resetIdleTimer()
+        if (wakePreferences.getBoolean("enabled", false) &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            try { WakeWordService.start(this) } catch (_: Exception) { }
+        }
         try {
             store.importPendingToken()
             if (store.credentials() == null) {
@@ -616,6 +756,7 @@ class MainActivity : Activity() {
     }
     override fun onPause() {
         screen.hideVolume()
+        if (ultraDim) restoreScreenBrightness()
         if (foreground === this) foreground = null
         super.onPause()
     }
@@ -627,7 +768,14 @@ class MainActivity : Activity() {
         scope.coroutineContext.cancelChildren()
         super.onStop()
     }
-    override fun onDestroy() { idleHandler.removeCallbacks(idleRunnable); speech.close(); scope.cancel(); super.onDestroy() }
+    override fun onDestroy() {
+        idleHandler.removeCallbacks(idleRunnable)
+        try { unregisterReceiver(wakeReceiver) } catch (_: Exception) { }
+        if (ultraDim) restoreScreenBrightness()
+        speech.close()
+        scope.cancel()
+        super.onDestroy()
+    }
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
         when (code) {
@@ -638,6 +786,22 @@ class MainActivity : Activity() {
                 } else {
                     updateStatus("MICROPHONE PERMISSION DENIED")
                     screen.showNotice("Microphone access is required for voice notes. Enable it in Android app permissions, then try again.")
+                }
+            }
+            3 -> {
+                if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                    wakePreferences.edit().putBoolean("enabled", true).apply()
+                    try {
+                        WakeWordService.start(this)
+                        standByScreen?.setWakeWordEnabled(true)
+                        android.widget.Toast.makeText(this, "Hey Muse is listening locally on this phone.", android.widget.Toast.LENGTH_SHORT).show()
+                    } catch (_: Exception) {
+                        wakePreferences.edit().putBoolean("enabled", false).apply()
+                        android.widget.Toast.makeText(this, "Couldn't start on-device wake word.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                } else {
+                    wakePreferences.edit().putBoolean("enabled", false).apply()
+                    android.widget.Toast.makeText(this, "Microphone permission is required for Hey Muse.", android.widget.Toast.LENGTH_LONG).show()
                 }
             }
             2 -> {
