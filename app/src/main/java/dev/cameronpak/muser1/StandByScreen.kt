@@ -230,7 +230,7 @@ class StandByScreen(
     }
 
     fun setWakeWordEnabled(enabled: Boolean) {
-        wakeWordButton.text = if (enabled) "MIC ON · PRIVATE" else "MIC OFF"
+        wakeWordButton.text = if (enabled) "MIC ON · LOCAL" else "MIC OFF"
         wakeWordButton.setTextColor(if (enabled) Color.rgb(255, 177, 112) else cream)
     }
 
