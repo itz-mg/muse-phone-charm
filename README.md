@@ -13,7 +13,7 @@ It is not an official Meta app. App label: **Muse Phone**, package
 
 ## Get started
 
-Follow [Build and verify](docs/development.md) to build and install the APK, securely provision your SDK token, pair from the Muse app, and configure Android permissions. Setting Muse Phone as the Home app is optional and reversible.
+Follow [Build and verify](docs/development.md) to build and install the APK, paste your SDK token directly into Muse Phone, pair from the Muse app, and configure Android permissions. The app includes reconnect, repair/re-pair, and full credential-reset controls. Setting Muse Phone as the Home app is optional and reversible.
 
 ## What changed vs upstream muse-r1
 
@@ -29,7 +29,7 @@ Follow [Build and verify](docs/development.md) to build and install the APK, sec
   no power-button replacement, no keylayout — the power button works
   normally. Recordings auto-submit when the 20-second limit is reached.
 - **Home Assistant:** connect with a Home Assistant long-lived access token, search and select the devices, scenes, scripts, buttons and automations to show on the StandBy dashboard. Switches display the last confirmed Home Assistant state and refresh every 2.5 seconds; commands use explicit on/off services and then fetch the real state again. Automations have separate enable/disable and Run actions. The dashboard uses translucent glass-style cards and keeps the last confirmed view visible during a temporary connection loss.
-- **Animated Muse presence:** the character breathes gently while idle, glows softly, and changes its animated treatment while listening, thinking, and speaking. Conversation layout and character size adapt to the current interaction state.
+- **Animated Muse presence:** the character visibly breathes, floats and sways, occasionally perks up and settles, and has orbiting light glints while idle. Listening, thinking, and speaking have distinct animated states. Conversation layout and character size adapt to the current interaction state.
 - **Liquid Glass StandBy clock:** oversized, softly illuminated gradient numerals with a subtle breathing animation, date, and glass quick controls.
 - **Hey Muse (on-device):** an opt-in foreground microphone service uses Android's on-device speech recognizer only. It never falls back to a cloud recognizer. The persistent microphone control and notification action both stop listening immediately.
 - **Ultra-dim:** temporarily lowers this app window's brightness to 1%; one tap restores the previous window brightness. Leaving the app also restores it.
@@ -38,9 +38,8 @@ Follow [Build and verify](docs/development.md) to build and install the APK, sec
   **Exit to launcher**, which opens the Home-app chooser; the app never
   traps the user in Muse.
 - **Wording:** "r1" references in the UI now say "this phone".
-- **Unchanged:** BLE pairing, Noise-encrypted transport, credential
-  storage (Keystore AES-GCM), voice recorder (16 kHz PCM), TTS, display
-  history, shake-to-clear. No SDK token is hardcoded anywhere.
+- **Muse setup and recovery:** paste or replace the 48-character SDK token inside the app; the token and issued device credentials are encrypted with Android Keystore. Reconnect keeps the pairing, repair/re-pair clears only the device session, and full reset forgets both token and pairing. No SDK token is hardcoded anywhere.
+- **Unchanged:** BLE pairing, Noise-encrypted transport, voice recorder (16 kHz PCM), TTS, display history, shake-to-clear.
 
 ## What to expect
 
