@@ -106,7 +106,7 @@ class MainActivity : Activity() {
             addAction(WakeWordService.ACTION_TRIGGERED)
             addAction(WakeWordService.ACTION_UNAVAILABLE)
         }
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(wakeReceiver, wakeFilter, RECEIVER_NOT_EXPORTED)
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(wakeReceiver, wakeFilter, android.content.Context.RECEIVER_NOT_EXPORTED)
         else registerReceiver(wakeReceiver, wakeFilter)
         screen = MuseScreen(this, ::beginRecording, ::finishRecording, ::showControls, ::confirmClearHistory, ::toggleWakeWord)
         screen.setWakeWordEnabled(wakePreferences.getBoolean("enabled", false))
@@ -404,6 +404,7 @@ class MainActivity : Activity() {
             "Time · %02d:%02d".format(MuseAlarm.hour(this), MuseAlarm.minute(this)),
             "Repeat · " + if (days.isEmpty()) "Once" else dayValues.filter { it in days }.joinToString(", ") { dayNames[it - 1].take(3) },
             "Alarm sound · choose ringtone",
+            "Choose custom audio file",
             if (MuseAlarm.enabled(this)) "Turn alarm off" else "Enable alarm"
         )
         AlertDialog.Builder(this).setTitle("Morning alarm")
@@ -437,6 +438,13 @@ class MainActivity : Activity() {
                         startActivityForResult(pick, 44)
                     }
                     3 -> {
+                        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "audio/*"
+                        }
+                        startActivityForResult(pick, 45)
+                    }
+                    4 -> {
                         MuseAlarm.setEnabled(this, !MuseAlarm.enabled(this))
                         showAlarmSettings()
                     }
@@ -450,6 +458,16 @@ class MainActivity : Activity() {
         if (requestCode == 44 && resultCode == RESULT_OK) {
             val uri = data?.getParcelableExtra<android.net.Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
             MuseAlarm.saveSound(this, uri?.toString())
+            showAlarmSettings()
+        } else if (requestCode == 45 && resultCode == RESULT_OK) {
+            data?.data?.let { uri ->
+                try {
+                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    MuseAlarm.saveSound(this, uri.toString())
+                } catch (_: Exception) {
+                    android.widget.Toast.makeText(this, "Couldn't keep access to that audio file.", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
             showAlarmSettings()
         }
     }
