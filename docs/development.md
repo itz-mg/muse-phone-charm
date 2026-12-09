@@ -89,7 +89,15 @@ The dashboard reads current entity states from Home Assistant every 2.5 seconds.
 
 Automations have an enable/disable switch and a separate **RUN** action. Scenes, scripts, and button entities are one-shot **RUN** actions. Locks, covers, media players, climate devices, and vacuums use domain-specific Home Assistant services.
 
-The StandBy dashboard is a glass-style native Android interface with translucent cards, subtle borders, rounded controls, and a compact clock. It does not require a separate Home Assistant app or cloud service; the phone connects directly to the configured Home Assistant URL.
+The StandBy dashboard is a glass-style native Android interface with translucent cards, subtle borders, rounded controls, and a Liquid Glass-inspired oversized clock with a slow breathing highlight. Its quick controls include microphone privacy, ultra-dim, and the morning alarm. It does not require a separate Home Assistant app or cloud service; the phone connects directly to the configured Home Assistant URL.
+
+## Ambient interaction, wake word, display dimming and alarm
+
+- The Muse character has a low-amplitude idle breathing animation and ambient glow. Listening, thinking, and speaking each have their own visual state. The conversation layout expands and contracts around the character based on the active interaction.
+- **Hey Muse** is opt-in. The app uses SpeechRecognizer.createOnDeviceSpeechRecognizer() on Android 12+ and does not use a network recognizer fallback. The persistent foreground notification says that local listening is active and includes a **Turn mic off** action. The on-screen **MIC ACTIVE · LOCAL** control also stops the service and disables the preference.
+- Android must expose an on-device recognition service and have the English (en-US) offline model available. If it does not, the app disables the feature and explains that on-device recognition is unavailable. This is continuous on-device speech recognition with phrase matching, not a dedicated low-power DSP wake-word model; expect higher battery use than a hardware wake-word engine. Test microphone arbitration, screen-off behavior, and HyperOS background restrictions on the actual Redmi Note 11 before relying on it.
+- **Ultra-dim** sets the current app window brightness to 1% and consumes the next tap to restore the previous window brightness. The original setting is restored when the app is paused or destroyed; this does not change the phone's global brightness slider.
+- **Morning alarm** stores its time, repeat weekdays, and sound URI locally. The sound can be selected from system alarm ringtones or an audio file using Android's document picker. A one-time alarm disables itself after ringing; selected weekdays schedule the next occurrence. Android 12+ may require granting **Alarms & reminders / exact alarm** access in system settings before enabling it. The alarm is rescheduled after device boot and rings through a full-screen alarm notification. If Android blocks full-screen notifications, the notification remains available to open the alarm screen.
 
 ## Verification status and limitations
 
