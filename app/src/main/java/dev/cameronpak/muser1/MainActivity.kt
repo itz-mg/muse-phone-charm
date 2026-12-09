@@ -79,6 +79,7 @@ class MainActivity : Activity() {
     private val idleTimeoutMs = 30_000L
     private var ultraDim = false
     private var speechActive = false
+    private var activityResumed = false
     private val displayPreferences get() = getSharedPreferences("muse_display", MODE_PRIVATE)
     private val keepScreenOnEnabled get() = displayPreferences.getBoolean("keep_screen_on", false)
     private var consumeDimTap = false
@@ -108,7 +109,7 @@ class MainActivity : Activity() {
     }
 
     private fun refreshKeepScreenOn() {
-        val keepOn = keepScreenOnEnabled || recording || sending || speechActive
+        val keepOn = activityResumed && (keepScreenOnEnabled || recording || sending || speechActive)
         if (keepOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
@@ -649,6 +650,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        activityResumed = true
         foreground = this
         refreshKeepScreenOn()
         loadHistory()
@@ -868,7 +870,8 @@ class MainActivity : Activity() {
     override fun onPause() {
         screen.hideVolume()
         if (ultraDim) restoreScreenBrightness()
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        activityResumed = false
+        refreshKeepScreenOn()
         if (foreground === this) foreground = null
         super.onPause()
     }
