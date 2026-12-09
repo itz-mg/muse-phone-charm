@@ -27,7 +27,10 @@ class StandByScreen(
     private val onExitStandby: () -> Unit,
     private val onHaSignIn: () -> Unit,
     private val onControlEntity: (String, Boolean?) -> Unit,
-    private val onManageEntities: () -> Unit
+    private val onManageEntities: () -> Unit,
+    private val onToggleWakeWord: () -> Unit,
+    private val onDimScreen: () -> Unit,
+    private val onAlarmSettings: () -> Unit
 ) : FrameLayout(context) {
 
     private val cream = Color.rgb(244, 242, 238)
@@ -43,12 +46,17 @@ class StandByScreen(
     private var lastRenderedSignature: List<String> = emptyList()
 
     private val clockText = TextView(context).apply {
-        textSize = 76f
+        textSize = 86f
         setTextColor(cream)
         typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
         gravity = Gravity.CENTER
         includeFontPadding = false
-        letterSpacing = -.035f
+        letterSpacing = -.075f
+        setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+        paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, dp(112).toFloat(),
+            intArrayOf(Color.rgb(255, 255, 255), Color.rgb(190, 202, 220), Color.rgb(248, 249, 252)),
+            null, android.graphics.Shader.TileMode.CLAMP)
+        setShadowLayer(dp(22).toFloat(), 0f, 0f, Color.argb(100, 205, 222, 255))
     }
 
     private val dateText = TextView(context).apply {
@@ -56,6 +64,18 @@ class StandByScreen(
         setTextColor(muted)
         typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
         gravity = Gravity.CENTER
+    }
+
+    private val wakeWordButton = quickButton("MIC OFF") { onToggleWakeWord() }
+    private val dimButton = quickButton("DIM") { onDimScreen() }
+    private val alarmButton = quickButton("ALARM") { onAlarmSettings() }
+
+    private val quickControls = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER
+        addView(wakeWordButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(6) })
+        addView(dimButton, LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(6) })
+        addView(alarmButton, LinearLayout.LayoutParams(0, dp(40), 1f))
     }
 
     private val clockCaption = TextView(context).apply {
@@ -141,6 +161,9 @@ class StandByScreen(
         addView(dateText, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(8) })
+        addView(quickControls, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(44)
+        ).apply { topMargin = dp(24) })
     }
 
     private val haWrapper = LinearLayout(context).apply {
@@ -188,9 +211,46 @@ class StandByScreen(
         clockWrapper.setOnClickListener { onExitStandby() }
         addView(mainLayout, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         updateClock()
+        clockAnimator = ValueAnimator.ofFloat(0.96f, 1.0f).apply {
+            duration = 2600L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            addUpdateListener {
+                val value = it.animatedValue as Float
+                clockText.alpha = value
+                clockText.scaleX = 0.998f + (value - 0.96f) * .12f
+                clockText.scaleY = clockText.scaleX
+            }
+            start()
+        }
         handler.postDelayed(clockRunnable, 30_000L)
         updateHaUI()
         handler.postDelayed(refreshRunnable, 2_500L)
+    }
+
+    private var clockAnimator: ValueAnimator? = null
+
+    fun setWakeWordEnabled(enabled: Boolean) {
+        wakeWordButton.text = if (enabled) "MIC ON · PRIVATE" else "MIC OFF"
+        wakeWordButton.setTextColor(if (enabled) Color.rgb(255, 177, 112) else cream)
+    }
+
+    private fun quickButton(label: String, action: () -> Unit) = TextView(context).apply {
+        text = label
+        textSize = 10f
+        letterSpacing = .06f
+        gravity = Gravity.CENTER
+        setTextColor(cream)
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        background = glassBackground(0.22f, 18f)
+        isClickable = true
+        isFocusable = true
+        setOnClickListener {
+            animate().scaleX(.96f).scaleY(.96f).setDuration(80).withEndAction {
+                animate().scaleX(1f).scaleY(1f).setDuration(150).start()
+                action()
+            }.start()
+        }
     }
 
     private fun updateClock() {
@@ -499,6 +559,8 @@ class StandByScreen(
     fun stopClock() {
         handler.removeCallbacks(clockRunnable)
         handler.removeCallbacks(refreshRunnable)
+        clockAnimator?.cancel()
+        clockAnimator = null
         requestGeneration++
     }
 
