@@ -1,99 +1,62 @@
-# How Muse r1 works
+# Muse Phone architecture
 
-Muse r1 is a native Android Home app for a Rabbit r1 running LineageOS.
-It uses Android views, not a WebView or Compose. The device keeps PIN lock; push-to-talk runs in the foreground after unlock.
-Use [CONTEXT.md](../CONTEXT.md) for the glossary and [Development](development.md#verification-status) for delivery status.
+Muse Phone is a native Kotlin Android port of a Muse gadget for the Redmi Note 11. The UI is built with native Android Views; BLE pairing, encrypted transport, voice capture, text-to-speech and device controls run on the phone. This is an independent community implementation, not an official Meta application.
+
+## Muse SDK integration
+
+The upstream [Muse Gadget SDK](https://github.com/facebookincubator/muse-gadget-sdk) currently publishes device SDKs for ESP32, Linux and Zephyr. It does not publish a drop-in Android client SDK. The phone app therefore implements the gadget protocol natively in Kotlin; running the Linux SDK on the phone or putting the ESP32 SDK into an Android APK would be the wrong integration boundary.
+
+Keep the implementation aligned with the upstream [gadget protocol](https://github.com/facebookincubator/muse-gadget-sdk/tree/main/protocols) and its pairing/transport behavior. Keep the BLE, credential and transport layers separate from the UI so upstream protocol changes can be reviewed and ported independently.
+
+## Token setup and credential storage
+
+The SDK token is obtained from **gadgets.muse.ai → Account → SDK tokens**. The first-run flow and **Device controls → Muse account & connection** allow the user to paste it from the clipboard directly into the app. The input is validated against the upstream `mgst_` token format and then encrypted using Android Keystore AES-GCM.
+
+`CredentialStore` stores the SDK token and the device credentials issued during pairing in an encrypted file under `noBackupFilesDir`. Android backup is disabled. The token is never hardcoded, written to the APK, or intentionally printed in logs. The older `files/pending-sdk-token` USB import remains available for development and recovery.
+
+The store exposes separate reset scopes:
+- `clearPairing()` removes only the issued device session and preserves the SDK token and stable device identity.
+- `clearMuseSetup()` removes the SDK token and issued device session, while preserving the local gadget identity so a fresh pairing uses the same advertised identity.
+
+## Pairing and repair
+
+`PairingServer`, `PairingCrypto` and `BleFraming` implement the phone's BLE peripheral pairing flow. `DeviceIdentity` supplies the stable node ID, device ID and `MuseGadget…` BLE name. The user completes pairing in the Muse app on their primary phone; the resulting device credentials are verified and stored before the app starts the transport.
+
+The connection screen offers three recovery scopes:
+1. **Reconnect now** closes and recreates the live session without deleting the pairing.
+2. **Repair / re-pair Muse** removes the saved device session, keeps the SDK token and identity, and opens a fresh BLE pairing window.
+3. **Forget SDK token and pairing** clears both local credentials. It does not delete the user's Muse account or server-side conversations.
+
+If the SDK token is replaced or revoked, pair the gadget again using the replacement token. The SDK token used for a pairing is recorded by Muse at pairing time.
+
+## Transport and retry behavior
+
+`MuseConnection` discovers the account's Muse VM, refreshes device credentials when needed, and opens a Noise-encrypted WebSocket session. `NoiseSession` handles the handshake and cipher states; `WireCodec` handles the wire envelopes; `ReplyTracker` associates acknowledgments, user transcripts and reply events with the active turn.
+
+`MainActivity` supervises the transport while the app is in the foreground. If the socket is lost or an initial connection attempt fails, it retries with bounded exponential backoff (1, 2, 4, 8, 16, then 32 seconds). Manual reconnect cancels the retry loop and starts a fresh session. Leaving the app stops foreground retry activity; returning to the app attempts to reconnect using the saved pairing.
 
 ## Voice path
 
-1. `SideButtonService` filters side-button `KEYCODE_PAIRING` events across apps. After a 300 ms hold in unlocked, foreground Muse r1, it asks `MainActivity` to begin recording unless the press began during playback or wheel movement claimed it for volume. A character hold starts recording directly and can interrupt playback.
-2. `VoiceRecorder` records 16 kHz, mono, PCM16 samples. `Wave` wraps them in a WAV file in memory.
-3. Release sends a voice note through `MuseConnection`. Recordings under 0.3 seconds are discarded; capture stops at 20 seconds. Capped side-button audio stays in memory until release sends it or cancellation discards it. Character recording retains its automatic submission at the cap.
-4. Muse supplies reply text. `MuseScreen` renders it, and `SpeechOutput` reads the completed reply through Android text-to-speech.
+1. The user holds the character or the **HOLD TO TALK** control.
+2. `VoiceRecorder` records 16 kHz, mono, PCM16 samples and wraps them as a WAV file in memory.
+3. On release, the app sends the voice note through `MuseConnection`. Recordings shorter than 0.3 seconds are discarded; capture stops at 20 seconds.
+4. Muse returns reply text. `MuseScreen` renders it and `SpeechOutput` reads the completed reply through Android text-to-speech.
 
-Leaving the foreground cancels recording, stops playback, and disconnects the session.
-This is voice-note input, not live streaming dictation.
+The app requests text output because Muse voice-output requests returned generic server errors in earlier live tests. Android TTS is the fallback; it is not Muse's native voice. Missing transcripts do not block replies or playback.
 
-## Global side button
+## Avatar and interface states
 
-`SideButtonService` is an Android accessibility service enabled by the device owner.
-It requests key filtering, not window-content access. Unrelated keys pass through unchanged.
-The existing keylayout maps the physical button to the wake-capable `PAIRING` key; the service adds tap-to-lock without changing the mapping.
+`MuseScreen.Character` draws the existing avatar bitmap with state-driven animation. Idle includes breathing, floating, a gentle sway, an occasional perk-up-and-settle gesture and orbiting glints. Listening adds expanding ripples; thinking adds orbiting particles; speaking adds a rotating accent arc and voice bars. The UI transitions between idle and conversation layouts without replacing the avatar asset.
 
-`SideButtonGesture` distinguishes taps from holds and tracks the original press through release or cancellation.
-A tap requests Android's global lock-screen action, including outside Muse r1 and while a reply is pending or speaking.
-Locking stops playback and cancels recording; the app disconnects when it stops. An unfinished reply might not appear after unlock.
-A hold outside Muse r1 returns to the Home activity without recording on that press.
+StandBy uses a custom-drawn Liquid Glass clock and icon-only quick controls. The Home Assistant dashboard reads confirmed entity states from the configured Home Assistant instance and sends domain-specific service calls.
 
-A press that starts asleep or PIN-locked cannot record across unlock.
-Screen-off, wake, unlock, foreground loss, service interruption, and unbinding cancel pending or active button gestures.
-The service invokes recording only through an in-process activity reference; there is no public recording intent.
-A failed hold never becomes a lock tap. With the service disabled, the foreground app shows setup guidance and still supports character holds.
-Native power-menu behavior remains replaced, and tap-to-lock depends on the service being enabled and running.
+## Local device features
 
-[RabbitMuseOS](rabbit-muse-os.md) records the firmware destination and this service's role as a stepping stone.
+- **Ultra-dim:** changes only the current app window brightness and restores the previous value on the next tap or when leaving the app.
+- **Morning alarm:** uses Android alarm scheduling, local preferences and the system notification/alarm UI.
+- **Hey Muse:** optional on-device speech-recognition experiment. It is not required for normal push-to-talk use and is not part of the Muse SDK connection.
+- **Display history:** local transcript/reply text only; it does not retain audio files or delete server-side Muse history.
 
-### Side-button and wheel volume
+## Upstream provenance
 
-In unlocked, foreground Muse r1, hold the side button and turn the wheel. Up increases Android media volume; down decreases it. Alarms and other sound settings are unchanged.
-`SideButtonService` filters held-wheel `DPAD_UP` and `DPAD_DOWN` key events before Android delivers them to the app. It checks the press origin, foreground activity, window focus, and lock state, then asks `MainActivity` to adjust volume.
-Filtering before `ViewRootImpl` prevents the first wheel event from leaving touch mode or focusing a background control before Activity key dispatch.
-The [published r1 wheel driver](rabbit-muse-os.md#research-references) emits Linux up/down key events rather than Android scroll motion events. This change does not remap the wheel.
-
-The first wheel movement cancels and discards any recording started by that side-button press and claims it through release. Release cannot send or lock. Matching wheel key-ups are consumed even if the side button is released first; wheel events without an eligible side-button press retain normal navigation.
-`MuseScreen` dims the background beneath a centered volume overlay. It shows one square per media-volume step, with filled squares for the current level and no visible numbers. The speaker has one, two, or three sound waves across the lower, middle, and upper thirds of the volume range; zero shows a muted speaker with an X and no waves.
-The overlay waits 1.5 seconds after the last adjustment, then fades out over 180 ms. It hides immediately on pause or touch; that touch still reaches its normal control. Accessibility descriptions retain the numeric level and maximum or announce muted volume.
-
-`SpeechOutput.hasPlayback` includes both queued and active speech. A side-button hold beginning during playback preserves it and cannot record later on that press, even if playback ends. A tap still locks; a character hold still interrupts playback to record.
-Playback starting after button-down does not change an ordinary press into a playback-preserving press.
-
-## Muse gadget protocol, pairing and credentials
-
-The upstream [Muse gadget SDK](https://github.com/facebookincubator/muse-gadget-sdk) currently provides ESP32, Linux and Zephyr device SDKs, but no drop-in Android client SDK. This app therefore uses a native Kotlin Android implementation of the published gadget pairing and transport protocol rather than trying to run the Linux or ESP32 package on Android.
-
-`PairingServer`, `PairingCrypto`, and `BleFraming` implement the BLE peripheral side of gadget pairing. `DeviceIdentity` keeps a stable identity and `MuseGadget…` pairing name across repairs. The Muse mobile app performs the user-approved community-device pairing and provisions the device credentials.
-
-The SDK token can be pasted directly into **Device controls → Muse account & connection**. `CredentialStore` validates the upstream token format and encrypts the SDK token and issued device credentials with Android Keystore AES-GCM in app-private, non-backed-up storage. The older `files/pending-sdk-token` USB import remains supported as a recovery/development path.
-
-Recovery has three separate scopes:
-- **Reconnect** closes and recreates the live transport while keeping pairing credentials.
-- **Repair / re-pair** deletes only the saved device session, preserves the SDK token and stable device identity, and opens BLE pairing again.
-- **Forget setup** removes both the SDK token and device credentials. It does not delete the user's Muse account or server-side conversations.
-
-Pairing state survives a same-signed `adb install -r`, but not uninstalling or clearing app data.
-
-## Transport and speech
-
-`MuseConnection` discovers the account's Muse VM, refreshes device credentials when needed, and opens a Noise-encrypted WebSocket session. `MainActivity` supervises recovery with bounded exponential backoff while the app is in the foreground; a manual reconnect cancels the retry loop and starts a fresh session.
-`NoiseSession` handles the handshake and cipher states; `WireCodec` handles the wire envelopes.
-`ReplyTracker` associates acknowledgments, user transcripts, and reply events with the current turn.
-
-The client requests text output because Muse voice-output requests returned generic server errors in earlier live tests.
-Android text-to-speech is the fallback. An offline US English voice is preferred when available; the voice is not Muse's native voice.
-See [Muse SDK issue 6](https://github.com/facebookincubator/muse-gadget-sdk/issues/6) for related reports.
-The [Android TTS decision](adr/0001-android-tts-until-muse-gadget-voice.md) records why this stays in place and when to revisit native gadget voice.
-
-### Transcripts
-
-Live `message.user` events supply the voice-note transcript, matched to its acknowledged message ID.
-Those events can carry a stored sequence older than live status events, so matching relies on message ID rather than rejecting them by sequence alone.
-The SDK chat-history route is a fallback when allowed. It returned HTTP 403 for the account used in earlier tests.
-Missing transcription does not block a reply or playback.
-
-The screen shows a pulsing waveform while recording and a loading icon after release until transcription arrives.
-If no transcript arrives within 30 seconds after the send completes, it shows **Transcript unavailable**. A late transcript replaces that fallback.
-
-## Display history
-
-Display history is local to the r1. Clearing it does not delete Meta Muse history or reset Muse's conversation context.
-`DisplayHistory` saves transcript and reply text in app-private `noBackupFilesDir/display-history.json`; it does not retain audio files. Android backup is disabled.
-
-The screen follows new replies unless you scroll to earlier turns. A circular jump-to-latest button returns to the newest turn and resumes following.
-The top-right clear icon and a shake gesture open the same confirmation. Clearing is disabled while recording or awaiting a reply.
-Canceling keeps history; confirming clears the local display and saved text. Returning to idle hides history without clearing it.
-
-## Upstream code
-
-Transport and session behavior were ported from Meta's [Muse gadget SDK](https://github.com/facebookincubator/muse-gadget-sdk).
-Keep its [protocol provenance](../app/src/main/java/dev/cameronpak/muser1/transport/PROVENANCE.md) and Apache-2.0 license intact.
-The vendored Java Noise implementation has separate [provenance](../app/src/main/java/com/southernstorm/noise/PROVENANCE.md) and an MIT license.
+The transport and session behavior are based on Meta's [Muse Gadget SDK](https://github.com/facebookincubator/muse-gadget-sdk). Keep the [protocol provenance](../app/src/main/java/dev/cameronpak/muser1/transport/PROVENANCE.md), Apache-2.0 license and third-party notices intact.
