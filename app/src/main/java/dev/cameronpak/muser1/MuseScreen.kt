@@ -20,6 +20,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.abs
 import kotlin.math.cos
 import java.util.Calendar
 
@@ -666,17 +667,22 @@ internal class MuseScreen(
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val clock = android.os.SystemClock.uptimeMillis() / 1000.0
-            val pulse = ((sin(clock * 2.15) + 1) / 2).toFloat()
-            val breath = sin(clock * 1.55).toFloat()
+            val pulse = ((sin(clock * 1.7) + 1) / 2).toFloat()
+            val breath = sin(clock * 1.18).toFloat()
             val center = width / 2f
             val radius = width * .42f
+            // A repeating idle gesture gives Muse a visible "alive" rhythm:
+            // slow breathing, a gentle sway, then a small perk-up and settle.
+            val idleCycle = clock % 11.5
+            val idlePerk = (1.0 - abs(idleCycle - 8.2) / .62).coerceIn(0.0, 1.0).toFloat()
+            val idleSway = sin(clock * .62).toFloat()
             val floatY = when (phase) {
-                Phase.QUIET -> sin(clock * 1.05).toFloat() * dp(5)
-                Phase.THINKING -> sin(clock * 2.2).toFloat() * dp(2)
+                Phase.QUIET -> sin(clock * .88).toFloat() * dp(9f) - idlePerk * dp(10f)
+                Phase.THINKING -> sin(clock * 2.2).toFloat() * dp(3f)
                 else -> sin(clock * 2.8).toFloat() * dp(1.5f)
             }
-            val tilt = if (phase == Phase.QUIET) sin(clock * .72).toFloat() * 1.05f
-                else sin(clock * 2.4).toFloat() * .28f
+            val tilt = if (phase == Phase.QUIET) idleSway * 2.35f + idlePerk * 1.4f
+                else sin(clock * 2.4).toFloat() * .38f
             val margin = width * .06f * compact
             image.set(margin, margin, width - margin, height - margin)
 
@@ -708,7 +714,20 @@ internal class MuseScreen(
                 }, 255, 169, 105
             )
             canvas.drawCircle(center, center, radius + dp(3f + pulse * 2f), paint)
-            if (phase == Phase.LISTENING) {
+            if (phase == Phase.QUIET) {
+                // Tiny orbiting glints make the resting character feel subtly magical,
+                // without covering the illustration or competing with the clock.
+                paint.style = Paint.Style.FILL
+                repeat(2) { index ->
+                    val angle = clock * .48 + index * Math.PI
+                    val orbit = radius + dp(11f) + idlePerk * dp(2f)
+                    val x = center + cos(angle).toFloat() * orbit
+                    val y = center + sin(angle).toFloat() * orbit
+                    paint.color = Color.argb((48 + pulse * 78).toInt(), 255, 202, 157)
+                    canvas.drawCircle(x, y, dp(1.7f + pulse * .6f), paint)
+                }
+                paint.style = Paint.Style.STROKE
+            } else if (phase == Phase.LISTENING) {
                 repeat(2) { index ->
                     val ripple = (clock * .42 + index * .5) % 1.0
                     paint.alpha = ((1.0 - ripple) * 125).toInt()
@@ -742,13 +761,14 @@ internal class MuseScreen(
                 (bw * (1 - .19f * compact)).toInt(), (bh * (1 - .25f * compact)).toInt())
             canvas.save()
             val idleBreath = when (phase) {
-                Phase.QUIET -> breath * .014f
+                Phase.QUIET -> breath * .026f
                 Phase.LISTENING -> .006f + pulse * .006f
                 Phase.THINKING -> .004f + pulse * .008f
                 Phase.SPEAKING -> .006f + pulse * .012f
             }
-            val scale = 1f + idleBreath
-            canvas.scale(scale, scale, center, center)
+            val scaleX = 1f + idleBreath + if (phase == Phase.QUIET) idlePerk * .016f else 0f
+            val scaleY = 1f + idleBreath - if (phase == Phase.QUIET) idlePerk * .025f else 0f
+            canvas.scale(scaleX, scaleY, center, center)
             if (compact > .99f) canvas.clipPath(portraitClip)
             canvas.drawBitmap(bitmap, source, image, paint)
             canvas.restore()
