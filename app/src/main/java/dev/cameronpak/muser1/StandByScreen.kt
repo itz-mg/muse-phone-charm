@@ -44,6 +44,7 @@ class StandByScreen(
     private val pendingEntities = mutableSetOf<String>()
     private val lastDisplayedStates = mutableMapOf<String, Boolean>()
     private var lastRenderedSignature: List<String> = emptyList()
+    private var clockAnimator: ValueAnimator? = null
 
     private val clockText = TextView(context).apply {
         textSize = 86f
@@ -227,8 +228,6 @@ class StandByScreen(
         updateHaUI()
         handler.postDelayed(refreshRunnable, 2_500L)
     }
-
-    private var clockAnimator: ValueAnimator? = null
 
     fun setWakeWordEnabled(enabled: Boolean) {
         wakeWordButton.text = if (enabled) "MIC ON · PRIVATE" else "MIC OFF"
