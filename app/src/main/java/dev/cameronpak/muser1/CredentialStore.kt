@@ -60,8 +60,8 @@ class CredentialStore(private val context: Context) {
     /** Store a user-entered Muse SDK token only in the encrypted, app-private vault. */
     @Synchronized fun saveSdkToken(value: String) {
         val token = value.trim()
-        require(token.startsWith("mgst_") && token.length == 48) {
-            "Muse SDK tokens must start with mgst_ and contain 48 characters."
+        require(Regex("^mgst_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$").matches(token)) {
+            "Muse SDK token format is invalid."
         }
         write(read().put("sdk_token", token))
     }
