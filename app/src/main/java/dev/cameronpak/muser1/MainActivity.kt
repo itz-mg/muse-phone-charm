@@ -28,6 +28,7 @@ import android.widget.TextView
 import dev.cameronpak.muser1.pairing.PairingServer
 import dev.cameronpak.muser1.transport.MuseConnection
 import kotlinx.coroutines.*
+import java.util.Calendar
 
 class MainActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -457,6 +458,10 @@ class MainActivity : Activity() {
     }
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean {
+        if (ultraDim && ev?.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+            restoreScreenBrightness()
+            return true
+        }
         resetIdleTimer()
         return super.dispatchTouchEvent(ev)
     }
@@ -499,12 +504,12 @@ class MainActivity : Activity() {
             "Return to idle",
             "Show conversation",
             "Exit to launcher",
-            if (homeAssistant.isSignedIn) "Choose Home Assistant controls" else "Connect Home Assistant",
-            if (wakePreferences.getBoolean("enabled", false)) "Disable Hey Muse · Privacy" else "Enable Hey Muse · On-device",
-            "Ultra-dim screen",
-            "Morning alarm"
+            if (homeAssistant.isSignedIn) "Choose Home Assistant controls" else "Connect Home Assistant"
         )
         if (homeAssistant.isSignedIn) menuItems.add("Disconnect Home Assistant")
+        menuItems.add(if (wakePreferences.getBoolean("enabled", false)) "Disable Hey Muse · Privacy" else "Enable Hey Muse · On-device")
+        menuItems.add("Ultra-dim screen")
+        menuItems.add("Morning alarm")
         controls = AlertDialog.Builder(this)
             .setTitle("Device controls")
             .setItems(menuItems.toTypedArray()) { _, item ->
