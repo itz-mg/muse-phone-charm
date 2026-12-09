@@ -78,6 +78,7 @@ class MainActivity : Activity() {
     private val idleRunnable = Runnable { enterStandbyMode() }
     private val idleTimeoutMs = 30_000L
     private var ultraDim = false
+    private var consumeDimTap = false
     private var originalScreenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
     private val wakePreferences get() = getSharedPreferences("muse_wake", MODE_PRIVATE)
     private val wakeReceiver = object : BroadcastReceiver() {
@@ -451,8 +452,17 @@ class MainActivity : Activity() {
                         startActivityForResult(pick, 45)
                     }
                     4 -> {
-                        MuseAlarm.setEnabled(this, !MuseAlarm.enabled(this))
-                        showAlarmSettings()
+                        val enabling = !MuseAlarm.enabled(this)
+                        val alarmManager = getSystemService(android.app.AlarmManager::class.java)
+                        if (enabling && Build.VERSION.SDK_INT >= 31 && !alarmManager.canScheduleExactAlarms()) {
+                            val permissionIntent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                android.net.Uri.parse("package:$packageName"))
+                            startActivity(permissionIntent)
+                            android.widget.Toast.makeText(this, "Allow exact alarms, then return and enable the alarm.", android.widget.Toast.LENGTH_LONG).show()
+                        } else {
+                            MuseAlarm.setEnabled(this, enabling)
+                            showAlarmSettings()
+                        }
                     }
                 }
             }.setNegativeButton("Done", null).show()
@@ -500,6 +510,12 @@ class MainActivity : Activity() {
     override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean {
         if (ultraDim && ev?.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
             restoreScreenBrightness()
+            consumeDimTap = true
+            return true
+        }
+        if (consumeDimTap) {
+            if (ev?.actionMasked == android.view.MotionEvent.ACTION_UP ||
+                ev?.actionMasked == android.view.MotionEvent.ACTION_CANCEL) consumeDimTap = false
             return true
         }
         resetIdleTimer()
