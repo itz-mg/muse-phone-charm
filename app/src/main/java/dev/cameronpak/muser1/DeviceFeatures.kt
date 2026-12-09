@@ -30,16 +30,22 @@ class WakeWordService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             isStopped = true
+            getSharedPreferences("muse_wake", MODE_PRIVATE).edit().putBoolean("enabled", false).apply()
+            sendBroadcast(Intent(ACTION_PRIVACY_DISABLED).setPackage(packageName))
             stopSelf()
             return START_NOT_STICKY
         }
         createChannel()
+        val stopIntent = PendingIntent.getService(this, NOTIFICATION_ID + 1,
+            Intent(this, WakeWordService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("Muse · On-device wake word")
             .setContentText("Listening locally for “Hey Muse”")
             .setOngoing(true)
             .setCategory(Notification.CATEGORY_SERVICE)
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_lock_silent_mode, "Turn mic off", stopIntent).build())
             .build()
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
@@ -142,6 +148,7 @@ class WakeWordService : Service() {
     companion object {
         const val ACTION_TRIGGERED = "dev.cameronpak.muser1.WAKE_TRIGGERED"
         const val ACTION_UNAVAILABLE = "dev.cameronpak.muser1.WAKE_UNAVAILABLE"
+        const val ACTION_PRIVACY_DISABLED = "dev.cameronpak.muser1.WAKE_PRIVACY_DISABLED"
         const val ACTION_STOP = "dev.cameronpak.muser1.WAKE_STOP"
         private const val CHANNEL = "muse_wake_word"
         private const val NOTIFICATION_ID = 712
