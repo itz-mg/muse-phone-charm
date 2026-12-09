@@ -506,7 +506,7 @@ class MainActivity : Activity() {
             "Exit to launcher",
             if (homeAssistant.isSignedIn) "Choose Home Assistant controls" else "Connect Home Assistant"
         )
-        if (homeAssistant.isSignedIn) menuItems.add("Disconnect Home Assistant")
+        menuItems.add(if (homeAssistant.isSignedIn) "Disconnect Home Assistant" else "Home Assistant not connected")
         menuItems.add(if (wakePreferences.getBoolean("enabled", false)) "Disable Hey Muse · Privacy" else "Enable Hey Muse · On-device")
         menuItems.add("Ultra-dim screen")
         menuItems.add("Morning alarm")
