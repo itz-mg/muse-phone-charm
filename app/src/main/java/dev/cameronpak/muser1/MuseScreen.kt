@@ -49,7 +49,7 @@ internal class MuseScreen(
     private var accessibilityRecording = false
     private val controlsGesture = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onLongPress(event: MotionEvent) {
-            if (listOf(avatar, clearHistory, latest, talkButton).none {
+            if (listOf(avatar, clearHistory, latest, talkButton, privacyButton).none {
                 it.isShown && event.x in it.left.toFloat()..it.right.toFloat() &&
                     event.y in it.top.toFloat()..it.bottom.toFloat()
             }) onControls()
