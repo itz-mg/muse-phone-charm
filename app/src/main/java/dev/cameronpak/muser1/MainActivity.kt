@@ -127,7 +127,8 @@ class MainActivity : Activity() {
             updateStatus(state)
             if (state != "MUSE IS SPEAKING" && !recording && !sending)
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            if (state == "READY") resumeWakeWordIfEnabled()
+            if (state in setOf("READY", "SPEECH FAILED", "SPEECH UNAVAILABLE", "VOICE NEEDS DOWNLOAD", "AUDIO BUSY"))
+                resumeWakeWordIfEnabled()
         }
     }
 
@@ -740,7 +741,11 @@ class MainActivity : Activity() {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             updateStatus("LISTENING")
             screen.showRecording(history)
-        } catch (_: Exception) { recorder = null; updateStatus("MICROPHONE UNAVAILABLE") }
+        } catch (_: Exception) {
+            recorder = null
+            updateStatus("MICROPHONE UNAVAILABLE")
+            resumeWakeWordIfEnabled()
+        }
     }
 
     internal val hasPlayback get() = speech.hasPlayback
@@ -774,11 +779,26 @@ class MainActivity : Activity() {
             }
             catch (_: Exception) {
                 currentCoroutineContext().ensureActive()
-                if (connection === current && turn == thisTurn) { sending = false; transcriptPending = false; window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); updateStatus("SEND FAILED"); screen.showNotice("Couldn't send. Hold the empty background to reconnect.") }
+                if (connection === current && turn == thisTurn) {
+                    sending = false
+                    transcriptPending = false
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    updateStatus("SEND FAILED")
+                    screen.showNotice("Couldn't send. Hold the empty background to reconnect.")
+                    resumeWakeWordIfEnabled()
+                }
             }
         }
         turnTimeout?.cancel()
-        turnTimeout = scope.launch { delay(300_000); if (sending) { sending = false; disconnect(); updateStatus("REPLY TIMED OUT") } }
+        turnTimeout = scope.launch {
+            delay(300_000)
+            if (sending) {
+                sending = false
+                disconnect()
+                updateStatus("REPLY TIMED OUT")
+                resumeWakeWordIfEnabled()
+            }
+        }
     }
 
     private fun startVoiceTurn() {
@@ -852,6 +872,7 @@ class MainActivity : Activity() {
                 if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
                     updateStatus("READY")
                     screen.showNotice("Microphone enabled.\n\nHold the orange button or Muse character to start talking.")
+                    resumeWakeWordIfEnabled()
                 } else {
                     updateStatus("MICROPHONE PERMISSION DENIED")
                     screen.showNotice("Microphone access is required for voice notes. Enable it in Android app permissions, then try again.")
