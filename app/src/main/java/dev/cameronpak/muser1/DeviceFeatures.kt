@@ -235,9 +235,34 @@ object MuseAlarm {
 class MuseAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.getBooleanExtra("snooze", false) != true) MuseAlarm.schedule(context)
+        val channelId = "muse_morning_alarm"
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel(channelId, "Morning alarm", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Muse morning alarm"
+                setSound(null, null)
+                enableVibration(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            manager.createNotificationChannel(channel)
+        }
         val open = Intent(context, MuseAlarmActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        context.startActivity(open)
+        val fullScreen = PendingIntent.getActivity(context, 901, open,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val notification = Notification.Builder(context, channelId)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("Muse · Morning alarm")
+            .setContentText("Your alarm is ringing")
+            .setCategory(Notification.CATEGORY_ALARM)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setFullScreenIntent(fullScreen, true)
+            .setContentIntent(fullScreen)
+            .setPriority(Notification.PRIORITY_MAX)
+            .build()
+        manager.notify(902, notification)
     }
 }
 
@@ -279,11 +304,13 @@ class MuseAlarmActivity : Activity() {
         }
         action("Snooze · 5 minutes") {
             stopSound()
+            getSystemService(NotificationManager::class.java).cancel(902)
             MuseAlarm.snooze(this)
             finish()
         }
         action("Dismiss") {
             stopSound()
+            getSystemService(NotificationManager::class.java).cancel(902)
             finish()
         }
         setContentView(root)
