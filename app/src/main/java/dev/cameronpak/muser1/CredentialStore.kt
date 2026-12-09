@@ -57,18 +57,36 @@ class CredentialStore(private val context: Context) {
         } catch (error: Exception) { state.failWrite(output); throw error }
     }
 
-    /** USB provisioning input is never baked into the APK. Delete it immediately after import. */
+    /** Store a user-entered Muse SDK token only in the encrypted, app-private vault. */
+    @Synchronized fun saveSdkToken(value: String) {
+        val token = value.trim()
+        require(token.startsWith("mgst_") && token.length == 48) {
+            "Muse SDK tokens must start with mgst_ and contain 48 characters."
+        }
+        write(read().put("sdk_token", token))
+    }
+
+    /** USB provisioning remains supported for recovery and development workflows. */
     @Synchronized fun importPendingToken() {
         val pending = File(context.filesDir, "pending-sdk-token")
         if (!pending.exists()) return
         try {
-            val token = pending.readText().trim()
-            require(token.isNotBlank() && token.length <= 16384)
-            write(read().put("sdk_token", token))
+            saveSdkToken(pending.readText())
         } finally { pending.delete() }
     }
 
     @Synchronized fun sdkToken(): String? = read().optString("sdk_token").takeIf { it.isNotBlank() }
+
+    /** Remove the paired device session but preserve the SDK token and stable device identity. */
+    @Synchronized fun clearPairing() {
+        val value = read()
+        if (value.has("device")) write(value.remove("device"))
+    }
+
+    /** Full local reset: forget the SDK token and device session, but retain this gadget's identity. */
+    @Synchronized fun clearMuseSetup() {
+        state.delete()
+    }
     @Synchronized fun credentials(): DeviceCredentials? {
         val j = read().optJSONObject("device") ?: return null
         return DeviceCredentials(j.getString("device_id"), j.getString("access_token"), j.getString("refresh_token"),
