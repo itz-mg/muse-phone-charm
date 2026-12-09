@@ -28,6 +28,7 @@ internal class MuseScreen(
     onRelease: (Boolean) -> Unit,
     onControls: () -> Unit,
     onClearHistory: () -> Unit = {},
+    onToggleWakeWord: () -> Unit = {},
 ) : FrameLayout(context) {
     private val background = Color.rgb(10, 11, 10)
     private val cream = Color.rgb(242, 233, 221)
@@ -136,6 +137,33 @@ internal class MuseScreen(
             }
         }
     }
+    private val privacyButton = TextView(context).apply {
+        text = "MIC OFF"
+        textSize = 10f
+        letterSpacing = .06f
+        gravity = Gravity.CENTER
+        setTextColor(cream)
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        background = GradientDrawable().apply {
+            cornerRadius = dp(20).toFloat()
+            setColor(Color.argb(150, 34, 37, 43))
+            setStroke(dp(1), Color.argb(65, 255, 255, 255))
+        }
+        elevation = dp(4).toFloat()
+        isClickable = true
+        isFocusable = true
+        contentDescription = "Wake word microphone off. Tap to enable on-device listening."
+        setOnClickListener { onToggleWakeWord() }
+    }
+
+    fun setWakeWordEnabled(enabled: Boolean) {
+        privacyButton.text = if (enabled) "MIC ACTIVE · LOCAL" else "MIC OFF"
+        privacyButton.setTextColor(if (enabled) orange else cream)
+        privacyButton.contentDescription = if (enabled)
+            "Wake word microphone active on this device. Tap to turn microphone privacy on."
+        else "Wake word microphone off. Tap to enable on-device listening."
+    }
+
     private val clearHistory = IconButton(context, "Clear display history", false).apply {
         visibility = View.GONE
         setOnClickListener { onClearHistory() }
@@ -171,6 +199,7 @@ internal class MuseScreen(
         addView(avatar)
         addView(scroll)
         addView(status)
+        addView(privacyButton)
         addView(hint)
         addView(clearHistory)
         addView(latest)
@@ -355,6 +384,7 @@ internal class MuseScreen(
         val contentTop = conversationTop(w.toFloat(), h.toFloat())
         scroll.measure(exact(w), exact(h - contentTop - dp(8)))
         status.measure(exact(w - dp(52)), exact(dp(24)))
+        privacyButton.measure(exact(dp(132)), exact(dp(38)))
         hint.measure(exact(w - dp(20)), exact(dp(36)))
         clearHistory.measure(exact(dp(48)), exact(dp(48)))
         latest.measure(exact(dp(48)), exact(dp(48)))
@@ -377,6 +407,7 @@ internal class MuseScreen(
         avatar.layout((width - size) / 2, avatarTop, (width + size) / 2, avatarTop + size)
         val contentTop = conversationTop(w, h)
         status.layout(dp(26), contentTop - dp(24), width - dp(26), contentTop)
+        privacyButton.layout(dp(14), dp(14), dp(146), dp(52))
         scroll.layout(0, contentTop, width, height - dp(8))
         hint.layout(dp(10), height - dp(128), width - dp(10), height - dp(92))
         clearHistory.layout(width - dp(62), dp(14), width - dp(14), dp(62))
