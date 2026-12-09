@@ -29,6 +29,11 @@ Follow [Build and verify](docs/development.md) to build and install the APK, sec
   no power-button replacement, no keylayout — the power button works
   normally. Recordings auto-submit when the 20-second limit is reached.
 - **Home Assistant:** connect with a Home Assistant long-lived access token, search and select the devices, scenes, scripts, buttons and automations to show on the StandBy dashboard. Switches display the last confirmed Home Assistant state and refresh every 2.5 seconds; commands use explicit on/off services and then fetch the real state again. Automations have separate enable/disable and Run actions. The dashboard uses translucent glass-style cards and keeps the last confirmed view visible during a temporary connection loss.
+- **Animated Muse presence:** the character breathes gently while idle, glows softly, and changes its animated treatment while listening, thinking, and speaking. Conversation layout and character size adapt to the current interaction state.
+- **Liquid Glass StandBy clock:** oversized, softly illuminated gradient numerals with a subtle breathing animation, date, and glass quick controls.
+- **Hey Muse (on-device):** an opt-in foreground microphone service uses Android's on-device speech recognizer only. It never falls back to a cloud recognizer. The persistent microphone control and notification action both stop listening immediately.
+- **Ultra-dim:** temporarily lowers this app window's brightness to 1%; one tap restores the previous window brightness. Leaving the app also restores it.
+- **Morning alarm:** local one-time or repeating alarms, configurable time, system alarm ringtones, and a custom audio file picker. Uses Android alarm scheduling and a full-screen alarm notification.
 - **HOME is optional and reversible:** device controls now offer
   **Exit to launcher**, which opens the Home-app chooser; the app never
   traps the user in Muse.
@@ -42,6 +47,12 @@ Follow [Build and verify](docs/development.md) to build and install the APK, sec
 - Voice notes, not streaming dictation. Recordings last between 0.3 and 20 seconds.
 - A full-screen character and reply text. Hold the character (or the
   HOLD TO TALK button) to talk; tap the character to open device controls.
+- An optional on-device “Hey Muse” listener. Android 12+ and a supported
+  on-device speech recognition service/language model are required; this
+  implementation intentionally has no cloud fallback. It uses Android's
+  on-device speech recognizer rather than a dedicated low-power DSP wake-word
+  model, so battery use and availability must be checked on the target phone.
+- A local morning alarm and a temporary ultra-dim display mode.
 - Android text-to-speech, not Muse's native voice. Missing transcripts do not block replies or playback.
 - Pairing preserved by same-signed app updates. Uninstalling or clearing app data requires pairing again.
 
