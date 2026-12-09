@@ -575,6 +575,8 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
     private fun showControls() {
         if (recording || controls?.isShowing == true || clearDialog?.isShowing == true) return
         resetIdleTimer()
