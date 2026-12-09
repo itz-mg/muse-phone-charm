@@ -686,7 +686,7 @@ class MainActivity : Activity() {
                     android.widget.Toast.makeText(this, "SDK token saved securely.", android.widget.Toast.LENGTH_SHORT).show()
                     afterSave?.invoke()
                 } catch (_: IllegalArgumentException) {
-                    input.error = "Token must start with mgst_ and contain 48 characters."
+                    input.error = "That does not look like a valid Muse SDK token."
                 } catch (_: Exception) {
                     input.error = "Couldn't save the token securely."
                 }
