@@ -41,6 +41,8 @@ class MainActivity : Activity() {
     private var sending = false
     private var pairingRequested = false
     private var pairingWindow: Job? = null
+    private var reconnectJob: Job? = null
+    private var reconnectAttempt = 0
     private var turnTimeout: Job? = null
     private var transcriptFetch: Job? = null
     private var controls: AlertDialog? = null
@@ -848,6 +850,10 @@ class MainActivity : Activity() {
                     transcriptPending = false
                     if (hasConversation && !recording) renderConversation()
                 }
+                if (value == "Connection lost" && connection === current) {
+                    connection = null
+                    scheduleMuseReconnect()
+                }
             } },
             { id, text, done -> runOnUiThread {
                 if (connection !== current || recording) return@runOnUiThread
@@ -866,8 +872,45 @@ class MainActivity : Activity() {
                 updateStatus("READY")
                 if (hasConversation) renderConversation() else screen.showIdle()
             } catch (_: Exception) {
-                if (connection === current) { connection = null; connected = false; updateStatus("CONNECTION FAILED"); screen.showNotice("Couldn't connect to Muse.\n\nHold the empty background to check Wi-Fi or reconnect.") }
+                if (connection === current) {
+                    connection = null
+                    connected = false
+                    updateStatus("CONNECTION FAILED")
+                    screen.showNotice("Couldn't connect to Muse.\n\nI'll retry automatically while Muse Phone is open.")
+                    scheduleMuseReconnect()
+                }
             }
+        }
+    }
+
+    /** Reconnect with bounded exponential backoff, matching the upstream gadget service's recovery model. */
+    private fun scheduleMuseReconnect() {
+        if (!activityResumed || recording || sending || store.credentials() == null) return
+        if (reconnectJob?.isActive == true) return
+        reconnectJob = scope.launch {
+            while (isActive && activityResumed && !connected && connection == null && store.credentials() != null) {
+                val waitSeconds = 1L shl reconnectAttempt.coerceAtMost(5)
+                reconnectAttempt = (reconnectAttempt + 1).coerceAtMost(6)
+                updateStatus("RECONNECTING")
+                delay(waitSeconds * 1_000L)
+                if (!activityResumed || connection != null) break
+                connect()
+                var checks = 0
+                while (isActive && checks < 40 && !connected && connection != null && activityResumed) {
+                    delay(250L)
+                    checks++
+                }
+                if (connected) {
+                    reconnectAttempt = 0
+                    break
+                }
+                if (connection != null && !connected) {
+                    val stale = connection
+                    connection = null
+                    stale?.close()
+                }
+            }
+            reconnectJob = null
         }
     }
 
@@ -998,6 +1041,9 @@ class MainActivity : Activity() {
     }
 
     private fun disconnect() {
+        reconnectJob?.cancel()
+        reconnectJob = null
+        reconnectAttempt = 0
         connected = false; sending = false; turnTimeout?.cancel(); transcriptFetch?.cancel()
         transcriptPending = false
         if (hasConversation && !recording) renderConversation()
