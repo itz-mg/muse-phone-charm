@@ -86,6 +86,11 @@ class MainActivity : Activity() {
                 WakeWordService.ACTION_TRIGGERED -> {
                     if (foreground === this@MainActivity && !recording && !sending) beginRecording()
                 }
+                WakeWordService.ACTION_PRIVACY_DISABLED -> {
+                    wakePreferences.edit().putBoolean("enabled", false).apply()
+                    standByScreen?.setWakeWordEnabled(false)
+                    screen.setWakeWordEnabled(false)
+                }
                 WakeWordService.ACTION_UNAVAILABLE -> {
                     wakePreferences.edit().putBoolean("enabled", false).apply()
                     standByScreen?.setWakeWordEnabled(false)
@@ -105,6 +110,7 @@ class MainActivity : Activity() {
         val wakeFilter = IntentFilter().apply {
             addAction(WakeWordService.ACTION_TRIGGERED)
             addAction(WakeWordService.ACTION_UNAVAILABLE)
+            addAction(WakeWordService.ACTION_PRIVACY_DISABLED)
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(wakeReceiver, wakeFilter, android.content.Context.RECEIVER_NOT_EXPORTED)
         else registerReceiver(wakeReceiver, wakeFilter)
