@@ -20,6 +20,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.cos
+import java.util.Calendar
 
 /** The gadget's idle companion and conversation, independent of pairing and transport. */
 internal class MuseScreen(
@@ -39,6 +41,7 @@ internal class MuseScreen(
     private val latestFade = Paint()
     private var compact = 0f
     private var conversation = false
+    private var connectionContext = "NOT PAIRED"
     private var followingLatest = true
     private var updatingTranscript = false
     private var applyingScroll = false
@@ -90,9 +93,11 @@ internal class MuseScreen(
             false
         }
     }
-    private val hint = text("Hold Muse to talk", 12f, muted).apply {
+    private val hint = text("Good evening · Hold Muse to talk", 12f, muted).apply {
         gravity = Gravity.CENTER
-        visibility = if (preferences.getBoolean("used_voice", false)) View.GONE else View.VISIBLE
+        letterSpacing = .015f
+        alpha = .9f
+        visibility = View.VISIBLE
     }
     // Phone port: a large on-screen hold-to-talk button, so talking does not
     // depend on the character view or any hardware button.
@@ -231,7 +236,8 @@ internal class MuseScreen(
         talkButton.text = "HOLD TO TALK"
         scroll.visibility = View.GONE
         latest.visibility = View.GONE
-        hint.visibility = if (preferences.getBoolean("used_voice", false)) View.GONE else View.VISIBLE
+        updateContextHint()
+        hint.visibility = View.VISIBLE
         resizeCharacter(false)
     }
 
@@ -313,7 +319,29 @@ internal class MuseScreen(
         }
     }
 
+    private fun updateContextHint() {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val greeting = when (hour) {
+            in 5..11 -> "Good morning"
+            in 12..16 -> "Good afternoon"
+            in 17..21 -> "Good evening"
+            else -> "Rest easy"
+        }
+        val detail = when (connectionContext) {
+            "READY", "CONNECTED", "REPLY RECEIVED" -> "$greeting · Hold Muse to talk"
+            "NOT PAIRED" -> "Pair with Muse to get started"
+            "CONNECTION FAILED", "CONNECTION LOST", "DISCONNECTED" -> "Muse connection needs attention"
+            else -> "$greeting · $connectionContext"
+        }
+        hint.text = detail
+        hint.visibility = if (!conversation && avatar.phase == Phase.QUIET) View.VISIBLE else View.GONE
+    }
+
     fun setState(value: String) {
+        if (value !in setOf("LISTENING", "SENDING VOICE NOTE", "MUSE IS SPEAKING",
+                "THINKING", "ULTRA-DIM", "MICROPHONE ERROR")) {
+            connectionContext = value
+        }
         status.text = value
         status.contentDescription = value.lowercase().replaceFirstChar { it.uppercase() }
         status.visibility = if (value in setOf("READY", "CONNECTED", "LISTENING", "SENDING VOICE NOTE",
@@ -341,6 +369,8 @@ internal class MuseScreen(
         if (phase != Phase.QUIET) {
             if (!conversation && message.text.isBlank()) message.text = "Speak, then release."
             showConversationArea()
+        } else {
+            updateContextHint()
         }
     }
 
@@ -634,54 +664,104 @@ internal class MuseScreen(
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val clock = android.os.SystemClock.uptimeMillis() / 1000.0
-            val pulse = ((sin(clock * 3) + 1) / 2).toFloat()
-            val margin = width * .06f * compact
-            image.set(margin, margin, width - margin, height - margin)
-            paint.style = Paint.Style.FILL
-            paint.alpha = 255
+            val pulse = ((sin(clock * 2.15) + 1) / 2).toFloat()
+            val breath = sin(clock * 1.55).toFloat()
             val center = width / 2f
             val radius = width * .42f
+            val floatY = when (phase) {
+                Phase.QUIET -> sin(clock * 1.05).toFloat() * dp(5)
+                Phase.THINKING -> sin(clock * 2.2).toFloat() * dp(2)
+                else -> sin(clock * 2.8).toFloat() * dp(1.5f)
+            }
+            val tilt = if (phase == Phase.QUIET) sin(clock * .72).toFloat() * 1.05f
+                else sin(clock * 2.4).toFloat() * .28f
+            val margin = width * .06f * compact
+            image.set(margin, margin, width - margin, height - margin)
+
+            canvas.save()
+            canvas.translate(0f, floatY)
+            canvas.rotate(tilt, center, center)
+            paint.style = Paint.Style.FILL
+            paint.alpha = 255
             paint.shader = glow
-            paint.alpha = if (phase == Phase.QUIET) (10 + pulse * 12).toInt() else (28 + pulse * 22).toInt()
-            canvas.drawCircle(center, center, width * .49f, paint)
+            paint.alpha = when (phase) {
+                Phase.QUIET -> (15 + pulse * 24).toInt()
+                Phase.LISTENING -> (35 + pulse * 38).toInt()
+                Phase.THINKING -> (28 + pulse * 30).toInt()
+                Phase.SPEAKING -> (38 + pulse * 42).toInt()
+            }
+            canvas.drawCircle(center, center, width * (.47f + pulse * .015f), paint)
             paint.shader = null
             paint.alpha = 255
-            if (compact > 0f) {
-                paint.style = Paint.Style.STROKE
-                paint.strokeWidth = dp(1).toFloat()
-                paint.color = orange
-                paint.alpha = when (phase) {
-                    Phase.LISTENING -> (150 + pulse * 100).toInt()
-                    Phase.THINKING -> 170
-                    else -> 0
+
+            // A soft breathing halo remains visible even when the character is full size.
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = dp(1f)
+            paint.color = Color.argb(
+                when (phase) {
+                    Phase.QUIET -> (22 + pulse * 38).toInt()
+                    Phase.LISTENING -> (100 + pulse * 120).toInt()
+                    Phase.THINKING -> 112
+                    Phase.SPEAKING -> (120 + pulse * 110).toInt()
+                }, 255, 169, 105
+            )
+            canvas.drawCircle(center, center, radius + dp(3f + pulse * 2f), paint)
+            if (phase == Phase.LISTENING) {
+                repeat(2) { index ->
+                    val ripple = (clock * .42 + index * .5) % 1.0
+                    paint.alpha = ((1.0 - ripple) * 125).toInt()
+                    paint.strokeWidth = dp(1.2f)
+                    val r = radius + dp(8f) + dp(18f) * ripple.toFloat()
+                    canvas.drawCircle(center, center, r, paint)
                 }
-                if (phase == Phase.THINKING) canvas.drawArc(center - radius, center - radius,
-                    center + radius, center + radius, (clock * 140 % 360).toFloat(), 90f, false, paint)
-                else canvas.drawCircle(center, center, radius, paint)
+            } else if (phase == Phase.THINKING) {
                 paint.style = Paint.Style.FILL
-                paint.alpha = 255
+                repeat(3) { index ->
+                    val angle = clock * 1.8 + index * (Math.PI * 2.0 / 3.0)
+                    val x = center + cos(angle).toFloat() * (radius + dp(10f))
+                    val y = center + sin(angle).toFloat() * (radius + dp(10f))
+                    paint.alpha = (135 + pulse * 120).toInt()
+                    canvas.drawCircle(x, y, dp(2.4f), paint)
+                }
+            } else if (phase == Phase.SPEAKING) {
+                paint.style = Paint.Style.STROKE
+                paint.alpha = (95 + pulse * 110).toInt()
+                canvas.drawArc(center - radius - dp(7f), center - radius - dp(7f),
+                    center + radius + dp(7f), center + radius + dp(7f),
+                    (clock * 120 % 360).toFloat(), 105f, false, paint)
             }
+            paint.style = Paint.Style.FILL
+            paint.alpha = 255
+
             // The full plush body becomes the round, face-focused portrait as it shrinks.
             val bw = bitmap.width.toFloat()
             val bh = bitmap.height.toFloat()
             source.set((bw * .19f * compact).toInt(), (bh * .13f * compact).toInt(),
                 (bw * (1 - .19f * compact)).toInt(), (bh * (1 - .25f * compact)).toInt())
             canvas.save()
-            val idleBreath = if (phase == Phase.QUIET) pulse * .006f else 0f
-            canvas.scale(1f + idleBreath, 1f + idleBreath, center, center)
+            val idleBreath = when (phase) {
+                Phase.QUIET -> breath * .014f
+                Phase.LISTENING -> .006f + pulse * .006f
+                Phase.THINKING -> .004f + pulse * .008f
+                Phase.SPEAKING -> .006f + pulse * .012f
+            }
+            val scale = 1f + idleBreath
+            canvas.scale(scale, scale, center, center)
             if (compact > .99f) canvas.clipPath(portraitClip)
             canvas.drawBitmap(bitmap, source, image, paint)
             canvas.restore()
+
             if (phase == Phase.SPEAKING) {
                 paint.color = orange
                 repeat(3) { index ->
-                    val bar = dp(5) + (dp(9) * ((sin(clock * 7 + index * 1.8) + 1) / 2)).toFloat()
+                    val bar = dp(5) + (dp(11) * ((sin(clock * 7 + index * 1.8) + 1) / 2)).toFloat()
                     val x = width * .80f + index * dp(5)
                     canvas.drawRoundRect(x, height / 2f - bar / 2, x + dp(3), height / 2f + bar / 2,
                         dp(2).toFloat(), dp(2).toFloat(), paint)
                 }
             }
-            if (isShown) postInvalidateDelayed(if (phase == Phase.QUIET) 64L else 16L)
+            canvas.restore()
+            if (isShown) postInvalidateDelayed(if (phase == Phase.QUIET) 32L else 16L)
         }
     }
 }
