@@ -81,7 +81,10 @@ class WakeWordService : Service() {
                         override fun onError(error: Int) {
                             listening = false
                             requestInFlight = false
-                            if (isActive) handler.postDelayed(restart, 700L)
+                            if (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
+                                sendBroadcast(Intent(ACTION_UNAVAILABLE).setPackage(packageName))
+                                stopSelf()
+                            } else if (isActive) handler.postDelayed(restart, 700L)
                         }
                         override fun onResults(results: Bundle?) {
                             listening = false
