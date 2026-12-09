@@ -24,10 +24,12 @@ class WakeWordService : Service() {
     private var recognizer: SpeechRecognizer? = null
     private val handler = Handler(Looper.getMainLooper())
     private var listening = false
+    private var requestInFlight = false
     private val restart = Runnable { startRecognition() }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            isStopped = true
             stopSelf()
             return START_NOT_STICKY
         }
@@ -48,7 +50,7 @@ class WakeWordService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        startRecognition()
+        if (recognizer == null || !requestInFlight) startRecognition()
         return START_STICKY
     }
 
@@ -60,33 +62,33 @@ class WakeWordService : Service() {
     }
 
     private fun startRecognition() {
-        if (!isActive || Build.VERSION.SDK_INT < 31) return
+        if (!isActive || Build.VERSION.SDK_INT < 31 || requestInFlight) return
         try {
             if (recognizer == null) {
                 recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this).also { speech ->
                     speech.setRecognitionListener(object : RecognitionListener {
-                        override fun onReadyForSpeech(params: Bundle?) { listening = true }
+                        override fun onReadyForSpeech(params: Bundle?) { listening = true; requestInFlight = true }
                         override fun onBeginningOfSpeech() = Unit
                         override fun onRmsChanged(rmsdB: Float) = Unit
                         override fun onBufferReceived(buffer: ByteArray?) = Unit
                         override fun onEndOfSpeech() { listening = false }
                         override fun onError(error: Int) {
                             listening = false
+                            requestInFlight = false
                             if (isActive) handler.postDelayed(restart, 700L)
                         }
                         override fun onResults(results: Bundle?) {
                             listening = false
+                            requestInFlight = false
                             val phrases = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
                             if (phrases.any { it.lowercase().replace(Regex("[^a-z ]"), " ").contains(Regex("\\bhey\\s+muse\\b")) }) {
-                                sendBroadcast(Intent(ACTION_TRIGGERED).setPackage(packageName))
-                                stopSelf()
+                                triggerWakeWord()
                             } else if (isActive) handler.postDelayed(restart, 250L)
                         }
                         override fun onPartialResults(partialResults: Bundle?) {
                             val phrases = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
                             if (phrases.any { it.lowercase().replace(Regex("[^a-z ]"), " ").contains(Regex("\\bhey\\s+muse\\b")) }) {
-                                sendBroadcast(Intent(ACTION_TRIGGERED).setPackage(packageName))
-                                stopSelf()
+                                triggerWakeWord()
                             }
                         }
                         override fun onEvent(eventType: Int, params: Bundle?) = Unit
@@ -101,11 +103,24 @@ class WakeWordService : Service() {
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, packageName)
             }
+            requestInFlight = true
             recognizer?.startListening(request)
         } catch (_: Exception) {
+            requestInFlight = false
             sendBroadcast(Intent(ACTION_UNAVAILABLE).setPackage(packageName))
             stopSelf()
         }
+    }
+
+    private fun triggerWakeWord() {
+        if (!isActive) return
+        isStopped = true
+        handler.removeCallbacksAndMessages(null)
+        try { recognizer?.cancel() } catch (_: Exception) { }
+        recognizer?.destroy()
+        recognizer = null
+        sendBroadcast(Intent(ACTION_TRIGGERED).setPackage(packageName))
+        stopSelf()
     }
 
     private val isActive get() = !isFinishing && !isStopped
@@ -114,6 +129,7 @@ class WakeWordService : Service() {
 
     override fun onDestroy() {
         isFinishing = true
+        isStopped = true
         handler.removeCallbacksAndMessages(null)
         recognizer?.destroy()
         recognizer = null
@@ -135,7 +151,7 @@ class WakeWordService : Service() {
             if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
         }
         fun stop(context: Context) {
-            context.startService(Intent(context, WakeWordService::class.java).setAction(ACTION_STOP))
+            context.stopService(Intent(context, WakeWordService::class.java))
         }
     }
 }
