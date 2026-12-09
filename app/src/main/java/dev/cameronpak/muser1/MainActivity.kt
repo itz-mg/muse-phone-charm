@@ -579,37 +579,171 @@ class MainActivity : Activity() {
         if (recording || controls?.isShowing == true || clearDialog?.isShowing == true) return
         resetIdleTimer()
         val paired = store.credentials() != null
-        val menuItems = mutableListOf(
-            if (paired) "Reconnect to Muse" else "Pair with Muse",
-            "Android settings",
-            "Return to idle",
-            "Show conversation",
-            "Exit to launcher",
-            if (homeAssistant.isSignedIn) "Choose Home Assistant controls" else "Connect Home Assistant"
-        )
-        if (homeAssistant.isSignedIn) menuItems.add("Disconnect Home Assistant")
-        menuItems.add(if (wakePreferences.getBoolean("enabled", false)) "Disable Hey Muse · Privacy" else "Enable Hey Muse · On-device")
-        menuItems.add("Ultra-dim screen")
-        menuItems.add("Morning alarm")
-        menuItems.add(if (keepScreenOnEnabled) "Allow screen to turn off" else "Keep screen on while Muse is open")
+        val menuItems = mutableListOf<String>()
+        val menuActions = mutableListOf<() -> Unit>()
+        fun addItem(label: String, action: () -> Unit) {
+            menuItems.add(label)
+            menuActions.add(action)
+        }
+        addItem("Muse account & connection") { showMuseConnectionSettings() }
+        addItem(if (paired) "Reconnect to Muse" else "Pair with Muse") {
+            if (paired) reconnectMuse() else startPairing()
+        }
+        addItem("Android settings") { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        addItem("Return to idle") { screen.showIdle() }
+        addItem("Show conversation") { if (hasConversation) renderConversation() }
+        addItem("Exit to launcher") { openHomeSettings() }
+        addItem(if (homeAssistant.isSignedIn) "Choose Home Assistant controls" else "Connect Home Assistant") {
+            if (homeAssistant.isSignedIn) showHaEntityPicker() else signInHa()
+        }
+        if (homeAssistant.isSignedIn) addItem("Disconnect Home Assistant") { signOutHa() }
+        addItem(if (wakePreferences.getBoolean("enabled", false)) "Disable Hey Muse · Privacy" else "Enable Hey Muse · On-device") { toggleWakeWord() }
+        addItem("Ultra-dim screen") { toggleUltraDim() }
+        addItem("Morning alarm") { showAlarmSettings() }
+        addItem(if (keepScreenOnEnabled) "Allow screen to turn off" else "Keep screen on while Muse is open") { toggleKeepScreenOn() }
         controls = AlertDialog.Builder(this)
             .setTitle("Device controls")
-            .setItems(menuItems.toTypedArray()) { _, item ->
-                when (item) {
-                    0 -> if (paired) { disconnect(); connect() } else startPairing()
-                    1 -> startActivity(Intent(Settings.ACTION_SETTINGS))
-                    2 -> screen.showIdle()
-                    3 -> if (hasConversation) renderConversation()
-                    4 -> openHomeSettings()
-                    5 -> if (homeAssistant.isSignedIn) showHaEntityPicker() else signInHa()
-                    6 -> if (homeAssistant.isSignedIn) signOutHa() else toggleWakeWord()
-                    7 -> if (homeAssistant.isSignedIn) toggleWakeWord() else toggleUltraDim()
-                    8 -> if (homeAssistant.isSignedIn) toggleUltraDim() else showAlarmSettings()
-                    9 -> if (homeAssistant.isSignedIn) showAlarmSettings()
-                    menuItems.lastIndex -> toggleKeepScreenOn()
+            .setItems(menuItems.toTypedArray()) { _, item -> menuActions.getOrNull(item)?.invoke() }
+            .setNegativeButton("Back to Muse", null)
+            .show()
+    }
+
+    private fun showMuseConnectionSettings() {
+        val token = store.sdkToken()
+        val paired = store.credentials() != null
+        val state = when {
+            connected -> "Connected"
+            paired -> "Pairing saved · connection offline"
+            else -> "Not paired"
+        }
+        val tokenState = if (token == null) "Not added" else "Saved securely · ••••\${token.takeLast(4)}"
+        val options = arrayOf(
+            "Paste or replace SDK token",
+            if (paired) "Repair / re-pair Muse" else "Pair with Muse",
+            "Reconnect now",
+            "Forget SDK token and pairing"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Muse connection")
+            .setMessage("Connection: $state\nSDK token: $tokenState\n\nYour token is encrypted with Android Keystore and never included in the APK.")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> showSdkTokenDialog()
+                    1 -> if (paired) repairMuseConnection() else startPairing()
+                    2 -> reconnectMuse()
+                    3 -> confirmForgetMuseSetup()
                 }
             }
-            .setNegativeButton("Back to Muse", null)
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showSdkTokenDialog(afterSave: (() -> Unit)? = null) {
+        val input = android.widget.EditText(this).apply {
+            hint = "mgst_…"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+            filters = arrayOf(android.text.InputFilter.LengthFilter(128))
+            textSize = 16f
+        }
+        val pasteButton = android.widget.Button(this).apply {
+            text = "Paste from clipboard"
+            setOnClickListener {
+                val clip = getSystemService(android.content.ClipboardManager::class.java).primaryClip
+                val value = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this@MainActivity)?.toString()
+                if (!value.isNullOrBlank()) input.setText(value.trim())
+                else android.widget.Toast.makeText(this@MainActivity, "Clipboard is empty.", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        val content = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(dp(22), dp(8), dp(22), dp(4))
+            addView(input, android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT, dp(54)))
+            addView(pasteButton, android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(8) })
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Muse SDK token")
+            .setMessage("Paste the 48-character token from gadgets.muse.ai → Account → SDK tokens. It is stored locally in encrypted app-private storage.")
+            .setView(content)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save securely", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val value = input.text?.toString()?.trim().orEmpty()
+                try {
+                    val previous = store.sdkToken()
+                    store.saveSdkToken(value)
+                    if (previous != null && previous != value && store.credentials() != null) {
+                        disconnect()
+                        store.clearPairing()
+                    }
+                    dialog.dismiss()
+                    android.widget.Toast.makeText(this, "SDK token saved securely.", android.widget.Toast.LENGTH_SHORT).show()
+                    afterSave?.invoke()
+                } catch (_: IllegalArgumentException) {
+                    input.error = "Token must start with mgst_ and contain 48 characters."
+                } catch (_: Exception) {
+                    input.error = "Couldn't save the token securely."
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun reconnectMuse() {
+        if (recording || sending) {
+            android.widget.Toast.makeText(this, "Finish the current voice note before reconnecting.", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (store.credentials() == null) { startPairing(); return }
+        disconnect()
+        connect()
+    }
+
+    private fun repairMuseConnection() {
+        if (recording || sending) {
+            android.widget.Toast.makeText(this, "Finish the current voice note before repairing Muse.", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (store.sdkToken() == null) {
+            showSdkTokenDialog { repairMuseConnection() }
+            return
+        }
+        disconnect()
+        pairingWindow?.cancel()
+        pairing?.close()
+        pairing = null
+        try {
+            store.clearPairing()
+            startPairing()
+        } catch (_: Exception) {
+            updateStatus("SECURE STORAGE ERROR")
+            screen.showNotice("Couldn't reset the saved Muse pairing.")
+        }
+    }
+
+    private fun confirmForgetMuseSetup() {
+        AlertDialog.Builder(this)
+            .setTitle("Forget Muse setup?")
+            .setMessage("This removes the saved SDK token and device credentials from this phone. Your Muse account and conversations are not deleted. You will need to paste an SDK token and pair again.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Forget setup") { _, _ ->
+                disconnect()
+                pairingWindow?.cancel()
+                pairing?.close()
+                pairing = null
+                try {
+                    store.clearMuseSetup()
+                    updateStatus("NOT PAIRED")
+                    screen.showNotice("Muse setup cleared. Add your SDK token to pair again.")
+                } catch (_: Exception) {
+                    updateStatus("SECURE STORAGE ERROR")
+                    screen.showNotice("Couldn't clear the saved Muse setup.")
+                }
+            }
             .show()
     }
 
@@ -677,7 +811,7 @@ class MainActivity : Activity() {
     }
 
     private fun startPairing() {
-        if (store.sdkToken() == null) { screen.showNotice("Install your SDK token securely over USB first."); return }
+        if (store.sdkToken() == null) { showSdkTokenDialog { startPairing() }; return }
         if (store.credentials() != null) { connect(); return }
         pairingRequested = true
         val needed = arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE)
