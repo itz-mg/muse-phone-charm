@@ -332,9 +332,11 @@ class MuseAlarmActivity : Activity() {
     }
 
     private fun playSound() {
-        val uri = MuseAlarm.sound(this)?.let { android.net.Uri.parse(it) }
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-        ringtone = RingtoneManager.getRingtone(this, uri)?.apply {
+        val defaultUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        val selectedUri = MuseAlarm.sound(this)?.let { android.net.Uri.parse(it) } ?: defaultUri
+        ringtone = try { RingtoneManager.getRingtone(this, selectedUri) } catch (_: Exception) { null }
+            ?: RingtoneManager.getRingtone(this, defaultUri)
+        ringtone?.apply {
             if (Build.VERSION.SDK_INT >= 28) isLooping = true
             play()
         }
