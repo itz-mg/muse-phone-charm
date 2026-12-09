@@ -76,7 +76,7 @@ The app requires an active Muse pairing and network connectivity before voice no
 6. Confirm the status changes to **READY**, then hold the on-screen talk control and speak.
 7. Confirm that the reply appears in the conversation and Android text-to-speech reads it aloud.
 
-**Connection recovery:** open **Device controls → Muse account & connection**. **Reconnect now** restarts the live connection without deleting pairing credentials. **Repair / re-pair Muse** removes the saved device session but preserves the SDK token and stable gadget identity, then opens a fresh BLE pairing window. **Forget SDK token and pairing** clears both credentials from this phone; it does not delete your Muse account or conversations. If you replace or revoke the SDK token, pair the gadget again with the replacement token. HyperOS battery restrictions may also affect background activity; keep the app unrestricted while testing.
+**Connection recovery:** the app retries a dropped connection automatically with increasing delays while Muse Phone is open. Open **Device controls → Muse account & connection** for manual recovery: **Reconnect now** restarts the live session without deleting pairing credentials; **Repair / re-pair Muse** removes the saved device session but preserves the SDK token and stable gadget identity, then opens a fresh BLE pairing window; **Forget SDK token and pairing** clears both credentials from this phone without deleting your Muse account or conversations. If you replace or revoke the SDK token, pair the gadget again with the replacement token. HyperOS battery restrictions may also affect background activity; keep the app unrestricted while testing.
 
 
 ## Home Assistant dashboard
