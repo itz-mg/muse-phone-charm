@@ -89,6 +89,7 @@ class MainActivity : Activity() {
                 WakeWordService.ACTION_UNAVAILABLE -> {
                     wakePreferences.edit().putBoolean("enabled", false).apply()
                     standByScreen?.setWakeWordEnabled(false)
+                    screen.setWakeWordEnabled(false)
                     android.widget.Toast.makeText(this@MainActivity,
                         "On-device speech recognition is unavailable. No cloud fallback was used.",
                         android.widget.Toast.LENGTH_LONG).show()
@@ -107,7 +108,8 @@ class MainActivity : Activity() {
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(wakeReceiver, wakeFilter, RECEIVER_NOT_EXPORTED)
         else @Suppress("DEPRECATION") registerReceiver(wakeReceiver, wakeFilter)
-        screen = MuseScreen(this, ::beginRecording, ::finishRecording, ::showControls, ::confirmClearHistory)
+        screen = MuseScreen(this, ::beginRecording, ::finishRecording, ::showControls, ::confirmClearHistory, ::toggleWakeWord)
+        screen.setWakeWordEnabled(wakePreferences.getBoolean("enabled", false))
         status = screen.status
         message = screen.message
         setContentView(screen)
@@ -359,6 +361,7 @@ class MainActivity : Activity() {
             wakePreferences.edit().putBoolean("enabled", false).apply()
             WakeWordService.stop(this)
             standByScreen?.setWakeWordEnabled(false)
+            screen.setWakeWordEnabled(false)
             android.widget.Toast.makeText(this, "Microphone privacy enabled · wake word stopped.", android.widget.Toast.LENGTH_SHORT).show()
             return
         }
@@ -370,6 +373,7 @@ class MainActivity : Activity() {
         try {
             WakeWordService.start(this)
             standByScreen?.setWakeWordEnabled(true)
+            screen.setWakeWordEnabled(true)
             android.widget.Toast.makeText(this, "Hey Muse · on-device listening enabled.", android.widget.Toast.LENGTH_SHORT).show()
         } catch (_: Exception) {
             wakePreferences.edit().putBoolean("enabled", false).apply()
@@ -518,7 +522,7 @@ class MainActivity : Activity() {
             "Exit to launcher",
             if (homeAssistant.isSignedIn) "Choose Home Assistant controls" else "Connect Home Assistant"
         )
-        menuItems.add(if (homeAssistant.isSignedIn) "Disconnect Home Assistant" else "Home Assistant not connected")
+        if (homeAssistant.isSignedIn) menuItems.add("Disconnect Home Assistant")
         menuItems.add(if (wakePreferences.getBoolean("enabled", false)) "Disable Hey Muse · Privacy" else "Enable Hey Muse · On-device")
         menuItems.add("Ultra-dim screen")
         menuItems.add("Morning alarm")
@@ -532,10 +536,10 @@ class MainActivity : Activity() {
                     3 -> if (hasConversation) renderConversation()
                     4 -> openHomeSettings()
                     5 -> if (homeAssistant.isSignedIn) showHaEntityPicker() else signInHa()
-                    6 -> if (homeAssistant.isSignedIn) signOutHa()
-                    7 -> toggleWakeWord()
-                    8 -> toggleUltraDim()
-                    9 -> showAlarmSettings()
+                    6 -> if (homeAssistant.isSignedIn) signOutHa() else toggleWakeWord()
+                    7 -> if (homeAssistant.isSignedIn) toggleWakeWord() else toggleUltraDim()
+                    8 -> if (homeAssistant.isSignedIn) toggleUltraDim() else showAlarmSettings()
+                    9 -> if (homeAssistant.isSignedIn) showAlarmSettings()
                 }
             }
             .setNegativeButton("Back to Muse", null)
@@ -813,6 +817,7 @@ class MainActivity : Activity() {
                     try {
                         WakeWordService.start(this)
                         standByScreen?.setWakeWordEnabled(true)
+                        screen.setWakeWordEnabled(true)
                         android.widget.Toast.makeText(this, "Hey Muse is listening locally on this phone.", android.widget.Toast.LENGTH_SHORT).show()
                     } catch (_: Exception) {
                         wakePreferences.edit().putBoolean("enabled", false).apply()
@@ -820,6 +825,7 @@ class MainActivity : Activity() {
                     }
                 } else {
                     wakePreferences.edit().putBoolean("enabled", false).apply()
+                    screen.setWakeWordEnabled(false)
                     android.widget.Toast.makeText(this, "Microphone permission is required for Hey Muse.", android.widget.Toast.LENGTH_LONG).show()
                 }
             }
