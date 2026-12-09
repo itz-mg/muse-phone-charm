@@ -896,7 +896,7 @@ class MainActivity : Activity() {
                 if (!activityResumed || connection != null) break
                 connect()
                 var checks = 0
-                while (isActive && checks < 40 && !connected && connection != null && activityResumed) {
+                while (isActive && checks < 240 && !connected && connection != null && activityResumed) {
                     delay(250L)
                     checks++
                 }
