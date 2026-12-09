@@ -80,7 +80,10 @@ class CredentialStore(private val context: Context) {
     /** Remove the paired device session but preserve the SDK token and stable device identity. */
     @Synchronized fun clearPairing() {
         val value = read()
-        if (value.has("device")) write(value.remove("device"))
+        if (value.has("device")) {
+            value.remove("device")
+            write(value)
+        }
     }
 
     /** Full local reset: forget the SDK token and device session, but retain this gadget's identity. */
