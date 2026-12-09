@@ -1,6 +1,7 @@
 package dev.cameronpak.muser1
 
 import android.app.*
+import android.animation.ValueAnimator
 import android.content.*
 import android.content.pm.ServiceInfo
 import android.media.Ringtone
@@ -282,6 +283,7 @@ class MuseAlarmReceiver : BroadcastReceiver() {
 
 class MuseAlarmActivity : Activity() {
     private var ringtone: Ringtone? = null
+    private var clockPulse: ValueAnimator? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -292,6 +294,10 @@ class MuseAlarmActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(36, 36, 36, 36)
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                intArrayOf(android.graphics.Color.rgb(8, 10, 14), android.graphics.Color.rgb(25, 22, 20))
+            )
         }
         root.addView(TextView(this).apply {
             text = "GOOD MORNING"
@@ -300,19 +306,47 @@ class MuseAlarmActivity : Activity() {
             setTextColor(0xFFFFA45C.toInt())
             gravity = Gravity.CENTER
         })
-        root.addView(TextView(this).apply {
+        val alarmClock = TextView(this).apply {
             text = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
             textSize = 88f
             typeface = android.graphics.Typeface.create("sans-serif-thin", 0)
             setTextColor(0xFFF4F0E9.toInt())
             gravity = Gravity.CENTER
+            letterSpacing = -.06f
+            setLayerType(android.view.View.LAYER_TYPE_SOFTWARE, null)
+            paint.shader = android.graphics.LinearGradient(0f, 0f, 0f, 112f,
+                intArrayOf(0xFFFFFFFF.toInt(), 0xFFBBC8D8.toInt(), 0xFFF8F9FC.toInt()),
+                null, android.graphics.Shader.TileMode.CLAMP)
+            setShadowLayer(24f, 0f, 0f, 0x665D80B0)
             setPadding(0, 20, 0, 34)
-        })
+        }
+        root.addView(alarmClock)
+        clockPulse = ValueAnimator.ofFloat(.97f, 1f).apply {
+            duration = 2200L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            addUpdateListener {
+                val value = it.animatedValue as Float
+                alarmClock.alpha = value
+                alarmClock.scaleX = .998f + (value - .97f) * .1f
+                alarmClock.scaleY = alarmClock.scaleX
+            }
+            start()
+        }
         fun action(label: String, click: () -> Unit) {
             root.addView(Button(this).apply {
                 text = label
                 isAllCaps = false
                 textSize = 16f
+                setTextColor(0xFFF4F0E9.toInt())
+                background = android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(0x443B414A, 0x22212630)
+                ).apply {
+                    cornerRadius = 28f
+                    setStroke(1, 0x55FFFFFF)
+                }
+                elevation = 6f
                 setOnClickListener { click() }
             }, LinearLayout.LayoutParams(-1, 58).apply { topMargin = 10 })
         }
@@ -348,6 +382,8 @@ class MuseAlarmActivity : Activity() {
     }
 
     override fun onDestroy() {
+        clockPulse?.cancel()
+        clockPulse = null
         stopSound()
         super.onDestroy()
     }
