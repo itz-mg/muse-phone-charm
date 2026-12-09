@@ -9,11 +9,8 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.LinearGradient
-import android.graphics.Path
 import android.graphics.Shader
 import android.view.animation.DecelerateInterpolator
-import kotlin.math.cos
-import kotlin.math.sin
 import android.os.Handler
 import android.os.Looper
 import android.text.format.DateFormat
@@ -49,7 +46,21 @@ class StandByScreen(
     private val pendingEntities = mutableSetOf<String>()
     private val lastDisplayedStates = mutableMapOf<String, Boolean>()
     private var lastRenderedSignature: List<String> = emptyList()
-    private val clockText = LiquidGlassClockView(context)
+    private var clockAnimator: ValueAnimator? = null
+
+    private val clockText = TextView(context).apply {
+        textSize = 86f
+        setTextColor(cream)
+        typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
+        gravity = Gravity.CENTER
+        includeFontPadding = false
+        letterSpacing = -.075f
+        setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+        paint.shader = LinearGradient(0f, 0f, 0f, dp(112).toFloat(),
+            intArrayOf(Color.rgb(255, 255, 255), Color.rgb(190, 202, 220), Color.rgb(248, 249, 252)),
+            null, Shader.TileMode.CLAMP)
+        setShadowLayer(dp(22).toFloat(), 0f, 0f, Color.argb(100, 205, 222, 255))
+    }
 
     private val dateText = TextView(context).apply {
         textSize = 17f
@@ -217,6 +228,18 @@ class StandByScreen(
         clockWrapper.setOnClickListener { onExitStandby() }
         addView(mainLayout, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         updateClock()
+        clockAnimator = ValueAnimator.ofFloat(0.96f, 1.0f).apply {
+            duration = 2600L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            addUpdateListener {
+                val value = it.animatedValue as Float
+                clockText.alpha = value
+                clockText.scaleX = 0.998f + (value - 0.96f) * .12f
+                clockText.scaleY = clockText.scaleX
+            }
+            start()
+        }
         handler.postDelayed(clockRunnable, 30_000L)
         updateHaUI()
         handler.postDelayed(refreshRunnable, 2_500L)
@@ -228,7 +251,7 @@ class StandByScreen(
 
     private fun updateClock() {
         val now = Calendar.getInstance()
-        clockText.setTime(DateFormat.getTimeFormat(context).format(now.time))
+        clockText.text = DateFormat.getTimeFormat(context).format(now.time)
         dateText.text = DateFormat.format("EEEE, MMMM d", now).toString()
         val greeting = when (now.get(Calendar.HOUR_OF_DAY)) {
             in 5..11 -> "Good morning"
@@ -554,7 +577,8 @@ class StandByScreen(
     fun stopClock() {
         handler.removeCallbacks(clockRunnable)
         handler.removeCallbacks(refreshRunnable)
-        clockText.stopAnimation()
+        clockAnimator?.cancel()
+        clockAnimator = null
         requestGeneration++
     }
 
@@ -665,142 +689,5 @@ private class StandbyIconButton(
                 canvas.drawCircle(cx, cy - dp(11f), dp(1.5f), paint)
             }
         }
-    }
-}
-
-/**
- * A real text-rendered glass clock: translucent multi-stop lettering, bright
- * refractive edge, soft bloom and a slowly travelling specular highlight.
- */
-private class LiquidGlassClockView(context: Context) : View(context) {
-    private val density = resources.displayMetrics.density
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val outline = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val textPath = Path()
-    private var timeText = ""
-    private var sweep = 0f
-    private var breath = 0f
-    private var animator: ValueAnimator? = null
-
-    init {
-        setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-        contentDescription = "Liquid glass clock"
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-    }
-
-    private fun dp(value: Float) = value * density
-    private fun sp(value: Float) = value * resources.displayMetrics.scaledDensity
-
-    fun setTime(value: String) {
-        if (timeText == value) return
-        timeText = value
-        contentDescription = "Current time, $value"
-        invalidate()
-    }
-
-    fun stopAnimation() {
-        animator?.cancel()
-        animator = null
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        if (animator?.isRunning == true) return
-        animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 7200L
-            repeatCount = ValueAnimator.INFINITE
-            addUpdateListener {
-                val value = it.animatedValue as Float
-                sweep = value
-                breath = (sin(value * Math.PI * 2.0) * .5 + .5).toFloat()
-                invalidate()
-            }
-            start()
-        }
-    }
-
-    override fun onDetachedFromWindow() {
-        stopAnimation()
-        super.onDetachedFromWindow()
-    }
-
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val desiredHeight = dp(116f).toInt()
-        val measuredWidth = MeasureSpec.getSize(widthMeasureSpec)
-        val measuredHeight = when (MeasureSpec.getMode(heightMeasureSpec)) {
-            MeasureSpec.EXACTLY -> MeasureSpec.getSize(heightMeasureSpec)
-            MeasureSpec.AT_MOST -> minOf(desiredHeight, MeasureSpec.getSize(heightMeasureSpec))
-            else -> desiredHeight
-        }
-        setMeasuredDimension(measuredWidth, measuredHeight)
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        if (timeText.isEmpty()) return
-        val textSize = sp(84f)
-        paint.reset()
-        paint.isAntiAlias = true
-        paint.typeface = Typeface.create("sans-serif-thin", Typeface.NORMAL)
-        paint.textSize = textSize
-        paint.textAlign = Paint.Align.CENTER
-        paint.textScaleX = .985f
-        val metrics = paint.fontMetrics
-        val baseline = height / 2f - (metrics.ascent + metrics.descent) / 2f + dp(1.4f) * (breath - .5f)
-        val centerX = width / 2f
-        val measured = paint.measureText(timeText)
-        val left = centerX - measured / 2f
-        val top = baseline + metrics.ascent
-        val bottom = baseline + metrics.descent
-
-        canvas.save()
-        canvas.translate(0f, dp(1.2f) * (breath - .5f))
-
-        paint.style = Paint.Style.FILL
-        paint.color = Color.WHITE
-        paint.setShadowLayer(dp(19f), 0f, dp(4f), Color.argb(72 + (breath * 28).toInt(), 176, 205, 255))
-        canvas.drawText(timeText, centerX, baseline, paint)
-        paint.clearShadowLayer()
-        paint.shader = LinearGradient(0f, top, 0f, bottom,
-            intArrayOf(
-                Color.argb(252, 255, 255, 255),
-                Color.argb(224, 225, 235, 248),
-                Color.argb(198, 169, 187, 211),
-                Color.argb(246, 250, 252, 255)
-            ), floatArrayOf(0f, .32f, .72f, 1f), Shader.TileMode.CLAMP)
-        canvas.drawText(timeText, centerX, baseline, paint)
-        paint.shader = null
-
-        textPath.rewind()
-        paint.getTextPath(timeText, 0, timeText.length, left, baseline, textPath)
-        outline.reset()
-        outline.isAntiAlias = true
-        outline.style = Paint.Style.STROKE
-        outline.strokeWidth = dp(.75f)
-        outline.color = Color.argb(118, 255, 255, 255)
-        canvas.drawPath(textPath, outline)
-
-        canvas.save()
-        canvas.clipPath(textPath)
-        paint.shader = LinearGradient(
-            left + measured * (sweep - .24f), top,
-            left + measured * (sweep + .10f), bottom,
-            intArrayOf(
-                Color.TRANSPARENT,
-                Color.argb(0, 255, 255, 255),
-                Color.argb(88, 255, 255, 255),
-                Color.argb(18, 220, 236, 255),
-                Color.TRANSPARENT
-            ), floatArrayOf(0f, .28f, .5f, .72f, 1f), Shader.TileMode.CLAMP
-        )
-        paint.style = Paint.Style.FILL
-        canvas.drawRect(left, top, left + measured, bottom, paint)
-        paint.shader = null
-        canvas.restore()
-
-        paint.color = Color.argb(58, 255, 255, 255)
-        paint.style = Paint.Style.FILL
-        canvas.drawText(timeText, centerX, baseline - dp(1.1f), paint)
-        canvas.restore()
     }
 }
