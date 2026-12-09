@@ -226,6 +226,9 @@ internal class MuseScreen(
     fun showIdle() {
         conversation = false
         voiceIndicator = null
+        accessibilityRecording = false
+        avatar.phase = Phase.QUIET
+        talkButton.text = "HOLD TO TALK"
         scroll.visibility = View.GONE
         latest.visibility = View.GONE
         hint.visibility = if (preferences.getBoolean("used_voice", false)) View.GONE else View.VISIBLE
