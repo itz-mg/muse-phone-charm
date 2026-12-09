@@ -453,6 +453,11 @@ class MainActivity : Activity() {
                     }
                     4 -> {
                         val enabling = !MuseAlarm.enabled(this)
+                        if (enabling && Build.VERSION.SDK_INT >= 33 &&
+                            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 4)
+                            return@setItems
+                        }
                         val alarmManager = getSystemService(android.app.AlarmManager::class.java)
                         if (enabling && Build.VERSION.SDK_INT >= 31 && !alarmManager.canScheduleExactAlarms()) {
                             val permissionIntent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
@@ -849,6 +854,21 @@ class MainActivity : Activity() {
                 } else {
                     updateStatus("MICROPHONE PERMISSION DENIED")
                     screen.showNotice("Microphone access is required for voice notes. Enable it in Android app permissions, then try again.")
+                }
+            }
+            4 -> {
+                if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                    val alarmManager = getSystemService(android.app.AlarmManager::class.java)
+                    if (Build.VERSION.SDK_INT >= 31 && !alarmManager.canScheduleExactAlarms()) {
+                        startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                            android.net.Uri.parse("package:$packageName")))
+                        android.widget.Toast.makeText(this, "Allow exact alarms, then return and enable your morning alarm.", android.widget.Toast.LENGTH_LONG).show()
+                    } else {
+                        MuseAlarm.setEnabled(this, true)
+                        showAlarmSettings()
+                    }
+                } else {
+                    android.widget.Toast.makeText(this, "Notifications are needed to deliver the morning alarm.", android.widget.Toast.LENGTH_LONG).show()
                 }
             }
             3 -> {
