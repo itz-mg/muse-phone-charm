@@ -449,6 +449,11 @@ class StandByScreen(
             card.addView(runButton)
             card.setOnClickListener { runEntity(entity) }
         }
+        card.alpha = 0f
+        card.translationY = dp(8).toFloat()
+        card.animate().alpha(1f).translationY(0f)
+            .setStartDelay((haContainer.childCount * 32L).coerceAtMost(180L))
+            .setDuration(280L).start()
         return card
     }
 
