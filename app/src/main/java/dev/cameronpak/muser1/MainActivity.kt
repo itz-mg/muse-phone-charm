@@ -620,7 +620,7 @@ class MainActivity : Activity() {
             paired -> "Pairing saved · connection offline"
             else -> "Not paired"
         }
-        val tokenState = if (token == null) "Not added" else "Saved securely · ••••\${token.takeLast(4)}"
+        val tokenState = if (token == null) "Not added" else "Saved securely · ••••${token.takeLast(4)}"
         val options = arrayOf(
             "Paste or replace SDK token",
             if (paired) "Repair / re-pair Muse" else "Pair with Muse",
