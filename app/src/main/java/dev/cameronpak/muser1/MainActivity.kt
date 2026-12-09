@@ -715,6 +715,7 @@ class MainActivity : Activity() {
         if (!connected || sending) {
             if (!connected) screen.showNotice(if (store.credentials() == null) "Pair this phone with Muse on your other phone first."
                 else "Not connected.\nHold the empty background to reconnect.")
+            resumeWakeWordIfEnabled()
             return
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
