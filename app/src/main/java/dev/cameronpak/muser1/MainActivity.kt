@@ -107,7 +107,7 @@ class MainActivity : Activity() {
             addAction(WakeWordService.ACTION_UNAVAILABLE)
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(wakeReceiver, wakeFilter, RECEIVER_NOT_EXPORTED)
-        else @Suppress("DEPRECATION") registerReceiver(wakeReceiver, wakeFilter)
+        else registerReceiver(wakeReceiver, wakeFilter)
         screen = MuseScreen(this, ::beginRecording, ::finishRecording, ::showControls, ::confirmClearHistory, ::toggleWakeWord)
         screen.setWakeWordEnabled(wakePreferences.getBoolean("enabled", false))
         status = screen.status
