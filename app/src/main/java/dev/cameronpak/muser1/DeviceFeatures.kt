@@ -202,6 +202,7 @@ object MuseAlarm {
             manager.cancel(pending)
             return
         }
+        if (Build.VERSION.SDK_INT >= 31 && !manager.canScheduleExactAlarms()) return
         val now = Calendar.getInstance()
         val next = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, hour(context))
