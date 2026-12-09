@@ -118,6 +118,7 @@ class MainActivity : Activity() {
             updateStatus(state)
             if (state != "MUSE IS SPEAKING" && !recording && !sending)
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (state == "READY") resumeWakeWordIfEnabled()
         }
     }
 
@@ -339,6 +340,17 @@ class MainActivity : Activity() {
                 dialog.show()
             }
         }
+    }
+
+    private fun resumeWakeWordIfEnabled() {
+        if (!wakePreferences.getBoolean("enabled", false) || recording || sending ||
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        idleHandler.postDelayed({
+            if (foreground === this && !recording && !sending &&
+                wakePreferences.getBoolean("enabled", false)) {
+                try { WakeWordService.start(this) } catch (_: Exception) { }
+            }
+        }, 900L)
     }
 
     private fun toggleWakeWord() {
@@ -661,6 +673,7 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
             return
         }
+        if (wakePreferences.getBoolean("enabled", false)) WakeWordService.stop(this)
         speech.stop()
         lateinit var capture: VoiceRecorder
         capture = VoiceRecorder({ runOnUiThread {
@@ -696,6 +709,7 @@ class MainActivity : Activity() {
         if (!send || wav == null) {
             if (hasConversation) renderConversation() else screen.showIdle()
             updateStatus(if (send) "HOLD A LITTLE LONGER" else "READY")
+            resumeWakeWordIfEnabled()
             return
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
