@@ -649,6 +649,8 @@ internal class MuseScreen(
         private val portraitClip = Path()
         private var glow: RadialGradient? = null
 
+        private fun dp(value: Float): Float = value * resources.displayMetrics.density
+
         override fun performClick(): Boolean {
             super.performClick()
             return true
