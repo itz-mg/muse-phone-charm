@@ -234,7 +234,10 @@ object MuseAlarm {
 
 class MuseAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        if (intent?.getBooleanExtra("snooze", false) != true) MuseAlarm.schedule(context)
+        if (intent?.getBooleanExtra("snooze", false) != true) {
+            if (MuseAlarm.days(context).isEmpty()) MuseAlarm.setEnabled(context, false)
+            else MuseAlarm.schedule(context)
+        }
         val channelId = "muse_morning_alarm"
         val manager = context.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26) {
