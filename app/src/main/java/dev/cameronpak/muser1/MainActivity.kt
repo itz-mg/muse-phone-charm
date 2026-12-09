@@ -78,6 +78,9 @@ class MainActivity : Activity() {
     private val idleRunnable = Runnable { enterStandbyMode() }
     private val idleTimeoutMs = 30_000L
     private var ultraDim = false
+    private var speechActive = false
+    private val displayPreferences get() = getSharedPreferences("muse_display", MODE_PRIVATE)
+    private val keepScreenOnEnabled get() = displayPreferences.getBoolean("keep_screen_on", false)
     private var consumeDimTap = false
     private var originalScreenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
     private val wakePreferences get() = getSharedPreferences("muse_wake", MODE_PRIVATE)
@@ -104,6 +107,21 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun refreshKeepScreenOn() {
+        val keepOn = keepScreenOnEnabled || recording || sending || speechActive
+        if (keepOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private fun toggleKeepScreenOn() {
+        val enabled = !keepScreenOnEnabled
+        displayPreferences.edit().putBoolean("keep_screen_on", enabled).apply()
+        refreshKeepScreenOn()
+        android.widget.Toast.makeText(this,
+            if (enabled) "Keep Screen On enabled while Muse is open." else "Normal screen timeout restored.",
+            android.widget.Toast.LENGTH_SHORT).show()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         volumeControlStream = AudioManager.STREAM_MUSIC
@@ -125,8 +143,8 @@ class MainActivity : Activity() {
         speech = SpeechOutput(this) { state ->
             if (recording || sending) return@SpeechOutput
             updateStatus(state)
-            if (state != "MUSE IS SPEAKING" && !recording && !sending)
-                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            speechActive = state == "MUSE IS SPEAKING"
+            refreshKeepScreenOn()
             if (state in setOf("READY", "SPEECH FAILED", "SPEECH UNAVAILABLE", "VOICE NEEDS DOWNLOAD", "AUDIO BUSY"))
                 resumeWakeWordIfEnabled()
         }
@@ -572,6 +590,7 @@ class MainActivity : Activity() {
         menuItems.add(if (wakePreferences.getBoolean("enabled", false)) "Disable Hey Muse · Privacy" else "Enable Hey Muse · On-device")
         menuItems.add("Ultra-dim screen")
         menuItems.add("Morning alarm")
+        menuItems.add(if (keepScreenOnEnabled) "Allow screen to turn off" else "Keep screen on while Muse is open")
         controls = AlertDialog.Builder(this)
             .setTitle("Device controls")
             .setItems(menuItems.toTypedArray()) { _, item ->
@@ -586,6 +605,7 @@ class MainActivity : Activity() {
                     7 -> if (homeAssistant.isSignedIn) toggleWakeWord() else toggleUltraDim()
                     8 -> if (homeAssistant.isSignedIn) toggleUltraDim() else showAlarmSettings()
                     9 -> if (homeAssistant.isSignedIn) showAlarmSettings()
+                    menuItems.lastIndex -> toggleKeepScreenOn()
                 }
             }
             .setNegativeButton("Back to Muse", null)
@@ -630,12 +650,14 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         foreground = this
+        refreshKeepScreenOn()
         loadHistory()
         shake.reset()
         sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let {
             sensors.registerListener(shakeListener, it, SensorManager.SENSOR_DELAY_UI)
         }
         resetIdleTimer()
+        refreshKeepScreenOn()
         if (wakePreferences.getBoolean("enabled", false) &&
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             try { WakeWordService.start(this) } catch (_: Exception) { }
@@ -738,7 +760,7 @@ class MainActivity : Activity() {
             transcriptFetch?.cancel()
             transcriptPending = false
             turn++
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            refreshKeepScreenOn()
             updateStatus("LISTENING")
             screen.showRecording(history)
         } catch (_: Exception) {
@@ -760,14 +782,14 @@ class MainActivity : Activity() {
         recording = false
         val wav = recorder?.finish()
         recorder = null
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        refreshKeepScreenOn()
         if (!send || wav == null) {
             if (hasConversation) renderConversation() else screen.showIdle()
             updateStatus(if (send) "HOLD A LITTLE LONGER" else "READY")
             resumeWakeWordIfEnabled()
             return
         }
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        refreshKeepScreenOn()
         screen.markVoiceUsed()
         startVoiceTurn()
         val current = connection
@@ -782,7 +804,7 @@ class MainActivity : Activity() {
                 if (connection === current && turn == thisTurn) {
                     sending = false
                     transcriptPending = false
-                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    refreshKeepScreenOn()
                     updateStatus("SEND FAILED")
                     screen.showNotice("Couldn't send. Hold the empty background to reconnect.")
                     resumeWakeWordIfEnabled()
@@ -841,11 +863,12 @@ class MainActivity : Activity() {
         connected = false; sending = false; turnTimeout?.cancel(); transcriptFetch?.cancel()
         transcriptPending = false
         if (hasConversation && !recording) renderConversation()
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); connection?.close(); connection = null
+        refreshKeepScreenOn(); connection?.close(); connection = null
     }
     override fun onPause() {
         screen.hideVolume()
         if (ultraDim) restoreScreenBrightness()
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (foreground === this) foreground = null
         super.onPause()
     }
