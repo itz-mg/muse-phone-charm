@@ -240,7 +240,7 @@ class StandByScreen(
             "Your space is ready"
         }
         contextText.text = if (homeAssistant.isSignedIn) {
-            "$greeting  ·  Home connected  ·  $alarmContext"
+            "$greeting  ·  Home Assistant linked  ·  $alarmContext"
         } else {
             "$greeting  ·  $alarmContext"
         }
