@@ -47,19 +47,24 @@ The overlay waits 1.5 seconds after the last adjustment, then fades out over 180
 `SpeechOutput.hasPlayback` includes both queued and active speech. A side-button hold beginning during playback preserves it and cannot record later on that press, even if playback ends. A tap still locks; a character hold still interrupts playback to record.
 Playback starting after button-down does not change an ordinary press into a playback-preserving press.
 
-## Pairing and credentials
+## Muse gadget protocol, pairing and credentials
 
-`PairingServer`, `PairingCrypto`, and `BleFraming` implement phone pairing over Bluetooth Low Energy.
-`DeviceIdentity` gives the gadget its `MuseGadget…` pairing name.
-Pairing uses the SDK token provisioned over USB and the r1's existing Wi-Fi connection.
+The upstream [Muse gadget SDK](https://github.com/facebookincubator/muse-gadget-sdk) currently provides ESP32, Linux and Zephyr device SDKs, but no drop-in Android client SDK. This app therefore uses a native Kotlin Android implementation of the published gadget pairing and transport protocol rather than trying to run the Linux or ESP32 package on Android.
 
-`CredentialStore` encrypts the SDK token and paired device credentials with Android Keystore AES-GCM in app-private, non-backed-up storage.
-It also imports and deletes `files/pending-sdk-token`.
+`PairingServer`, `PairingCrypto`, and `BleFraming` implement the BLE peripheral side of gadget pairing. `DeviceIdentity` keeps a stable identity and `MuseGadget…` pairing name across repairs. The Muse mobile app performs the user-approved community-device pairing and provisions the device credentials.
+
+The SDK token can be pasted directly into **Device controls → Muse account & connection**. `CredentialStore` validates the upstream token format and encrypts the SDK token and issued device credentials with Android Keystore AES-GCM in app-private, non-backed-up storage. The older `files/pending-sdk-token` USB import remains supported as a recovery/development path.
+
+Recovery has three separate scopes:
+- **Reconnect** closes and recreates the live transport while keeping pairing credentials.
+- **Repair / re-pair** deletes only the saved device session, preserves the SDK token and stable device identity, and opens BLE pairing again.
+- **Forget setup** removes both the SDK token and device credentials. It does not delete the user's Muse account or server-side conversations.
+
 Pairing state survives a same-signed `adb install -r`, but not uninstalling or clearing app data.
 
 ## Transport and speech
 
-`MuseConnection` discovers the account's Muse VM, refreshes device credentials when needed, and opens a Noise-encrypted WebSocket session.
+`MuseConnection` discovers the account's Muse VM, refreshes device credentials when needed, and opens a Noise-encrypted WebSocket session. `MainActivity` supervises recovery with bounded exponential backoff while the app is in the foreground; a manual reconnect cancels the retry loop and starts a fresh session.
 `NoiseSession` handles the handshake and cipher states; `WireCodec` handles the wire envelopes.
 `ReplyTracker` associates acknowledgments, user transcripts, and reply events with the current turn.
 
